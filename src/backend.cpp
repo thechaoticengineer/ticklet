@@ -6,6 +6,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocale>
 #include <QLockFile>
 #include <QSaveFile>
 #include <QSet>
@@ -218,6 +219,14 @@ bool Backend::removeItem(const QString &id) {
     if (items.removeIf(withId(id)) == 0)
         return false;
     return save(std::move(items));
+}
+
+int Backend::parseTemplateEstimate(const QString &text, const QString &localeName) const {
+    if (text.isEmpty())
+        return 0;
+    bool valid = false;
+    const int minutes = QLocale(localeName).toInt(text, &valid);
+    return valid && minutes >= 0 && minutes <= 1440 ? minutes : -1;
 }
 
 QVariantList Backend::templateTasksFromSelectedDate() const {

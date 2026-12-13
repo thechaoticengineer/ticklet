@@ -47,6 +47,7 @@ public:
     Q_INVOKABLE bool moveTask(const QString &id, int slot);
     Q_INVOKABLE bool saveEntry(const QString &id, const QString &title, const QString &date, const QString &time);
     Q_INVOKABLE bool removeItem(const QString &id);
+    Q_INVOKABLE int parseTemplateEstimate(const QString &text, const QString &localeName) const;
     Q_INVOKABLE QVariantList templateTasksFromSelectedDate() const;
     Q_INVOKABLE QVariant templateOverrideDates(const QString &id, const QString &name, const QList<int> &weekdays,
                                                const QVariantList &draftTasks);

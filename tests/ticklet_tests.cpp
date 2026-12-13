@@ -1,5 +1,6 @@
 #include <QDir>
 #include <QFile>
+#include <QInputMethodEvent>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocalServer>
@@ -1098,6 +1099,108 @@ private slots:
         backend.showToday();
         QCOMPARE(backend.templateTasksFromSelectedDate(), QVariantList({currentTask}));
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
+    void preservesTemplateEstimatesWhenLanguageChanges() {
+        QTemporaryDir dir;
+        const QString languagePath = dir.filePath("language");
+        QVERIFY(write(languagePath, "en\n"));
+        Translator translator(languagePath);
+        QCoreApplication::installTranslator(&translator);
+        Theme theme(dir.path());
+        Backend backend(dir.filePath("tasks.json"));
+        const QVariantMap task{{"title", "Long work"}, {"minutes", 1000}};
+        QVERIFY(backend.saveTemplate({}, "Deep work", {}, {task}));
+
+        QQmlApplicationEngine engine;
+        connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        auto *openTemplates = item(window->contentItem(), "templatesButton");
+        auto *manager = window->findChild<QObject *>("templates");
+        auto *editor = window->findChild<QObject *>("templateEditor");
+        QVERIFY(openTemplates && manager && editor);
+        click(window, openTemplates);
+        QTRY_VERIFY(manager->property("opened").toBool());
+        auto *edit = item(window->contentItem(), "editTemplate");
+        QVERIFY(edit);
+        click(window, edit);
+        QTRY_VERIFY(editor->property("opened").toBool());
+        auto *duration = item(window->contentItem(), "templateTaskDuration0");
+        auto *save = item(window->contentItem(), "saveTemplate");
+        QVERIFY(duration && save);
+        QCOMPARE(duration->property("text").toString(), "1,000");
+
+        QVERIFY(write(languagePath, "de\n"));
+        QTRY_COMPARE(translator.language(), "de");
+        QTRY_COMPARE(duration->property("text").toString(), "1.000");
+        click(window, save);
+        QTRY_VERIFY(!manager->property("visible").toBool());
+        QCOMPARE(backend.workTemplates().first().toMap().value("tasks").toList(), QVariantList({task}));
+
+        click(window, openTemplates);
+        QTRY_VERIFY(manager->property("opened").toBool());
+        click(window, edit);
+        QTRY_VERIFY(editor->property("opened").toBool());
+        duration = item(window->contentItem(), "templateTaskDuration0");
+        QVERIFY(duration);
+        QCOMPARE(duration->property("text").toString(), "1.000");
+        duration->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_End);
+        QTest::keyClick(window, Qt::Key_Backspace);
+        QCOMPARE(duration->property("text").toString(), "1.00");
+        QVERIFY(!duration->property("acceptableInput").toBool());
+
+        QVERIFY(write(languagePath, "en\n"));
+        QTRY_COMPARE(translator.language(), "en");
+        QCOMPARE(duration->property("text").toString(), "1.00");
+        QTest::keyClick(window, Qt::Key_0);
+        QTRY_COMPARE(duration->property("text").toString(), "1,000");
+
+        QVERIFY(write(languagePath, "de\n"));
+        QTRY_COMPARE(translator.language(), "de");
+        QTRY_COMPARE(duration->property("text").toString(), "1.000");
+        QTest::keyClick(window, Qt::Key_End);
+        QTest::keyClick(window, Qt::Key_Backspace);
+        QCOMPARE(duration->property("text").toString(), "1.00");
+        QVERIFY(write(languagePath, "en\n"));
+        QTRY_COMPARE(translator.language(), "en");
+        QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier);
+        QInputMethodEvent replacement;
+        replacement.setCommitString("1,200");
+        QCoreApplication::sendEvent(window, &replacement);
+        QTRY_COMPARE(duration->property("text").toString(), "1,200");
+
+        QVERIFY(write(languagePath, "fa\n"));
+        QTRY_COMPARE(translator.language(), "fa");
+        QTRY_COMPARE(duration->property("text").toString(), QLocale().toString(1200));
+        auto *add = item(window->contentItem(), "addTemplateTask");
+        QVERIFY(add);
+        click(window, add);
+        auto *title = item(window->contentItem(), "templateTaskTitle1");
+        auto *newDuration = item(window->contentItem(), "templateTaskDuration1");
+        QVERIFY(title && newDuration);
+        title->setProperty("text", "Short work");
+        newDuration->forceActiveFocus();
+        const QString localizedMinutes = QLocale().toString(25);
+        QCOMPARE(localizedMinutes, QString::fromUtf8("۲۵"));
+        QInputMethodEvent input;
+        input.setCommitString(localizedMinutes);
+        QCoreApplication::sendEvent(window, &input);
+        QCOMPARE(newDuration->property("text").toString(), localizedMinutes);
+        click(window, save);
+        QTRY_VERIFY(!manager->property("visible").toBool());
+        const QVariantMap updatedTask{{"title", "Long work"}, {"minutes", 1200}};
+        const QVariantMap shortTask{{"title", "Short work"}, {"minutes", 25}};
+        QCOMPARE(backend.workTemplates().first().toMap().value("tasks").toList(),
+                 QVariantList({updatedTask, shortTask}));
     }
 
     void windowLoadsAndAnswersTheKeyboard() {

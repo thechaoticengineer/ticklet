@@ -9,6 +9,7 @@ Dialog {
 
     required property bool rightToLeft
     property string templateId: ""
+    property string currentEstimateLocale: Qt.locale().name
     property var days: []
     property var dayTasks: []
     property string problem: ""
@@ -30,6 +31,15 @@ Dialog {
 
     ListModel { id: draft }
 
+    Connections {
+        target: translator
+        function onChanged() {
+            dialog.currentEstimateLocale = Qt.locale().name
+            if (dialog.visible)
+                dialog.reformatEstimates()
+        }
+    }
+
     function begin(template) {
         templateId = template ? template.id : ""
         nameField.text = template ? template.name : ""
@@ -42,11 +52,36 @@ Dialog {
 
     function setDraftTasks(tasks) {
         draft.clear()
+        const locale = Qt.locale()
         for (const task of tasks) {
             draft.append({
                 taskTitle: task.title,
-                estimate: task.minutes ? Number(task.minutes).toLocaleString(Qt.locale(), "f", 0) : ""
+                estimate: task.minutes ? Number(task.minutes).toLocaleString(locale, "f", 0) : "",
+                estimateLocale: locale.name
             })
+        }
+    }
+
+    function reformatEstimate(row, locale, edited) {
+        const text = row.durationInput.text
+        let minutes = edited ? backend.parseTemplateEstimate(text, locale.name) : -1
+        if (minutes < 0)
+            minutes = backend.parseTemplateEstimate(text, row.estimateLocale)
+        if (minutes < 0)
+            return false
+        draft.set(row.index, {
+            estimate: text.length ? minutes.toLocaleString(locale, "f", 0) : "",
+            estimateLocale: locale.name
+        })
+        return true
+    }
+
+    function reformatEstimates() {
+        const locale = Qt.locale()
+        for (let i = 0; i < draft.count; ++i) {
+            const row = taskRows.itemAt(i)
+            if (row.estimateLocale !== locale.name)
+                reformatEstimate(row, locale, false)
         }
     }
 
@@ -87,12 +122,12 @@ Dialog {
                 return
             }
             const input = row.durationInput
-            if (input.text.length && !input.acceptableInput) {
+            const minutes = backend.parseTemplateEstimate(input.text, row.estimateLocale)
+            if (minutes < 0) {
                 problem = qsTr("Enter a duration between 0 and 1440 minutes.")
                 input.forceActiveFocus()
                 return
             }
-            const minutes = input.text.length ? Number.fromLocaleString(Qt.locale(), input.text) : 0
             tasks.push({title: row.titleInput.text, minutes: minutes})
         }
         const dates = backend.templateOverrideDates(templateId, nameField.text, days, tasks)
@@ -187,7 +222,7 @@ Dialog {
                         enabled: draft.count < backend.dailyTaskLimit
                         onActiveFocusChanged: form.reveal(taskActions, addTask)
                         onClicked: {
-                            draft.append({taskTitle: "", estimate: ""})
+                            draft.append({taskTitle: "", estimate: "", estimateLocale: Qt.locale().name})
                             Qt.callLater(dialog.focusTask, draft.count - 1)
                         }
                     }
@@ -214,6 +249,7 @@ Dialog {
                         required property int index
                         required property string taskTitle
                         required property string estimate
+                        required property string estimateLocale
                         readonly property alias titleInput: taskTitleField
                         readonly property alias durationInput: durationField
 
@@ -245,8 +281,19 @@ Dialog {
                             text: row.estimate
                             selectByMouse: true
                             inputMethodHints: Qt.ImhDigitsOnly
-                            validator: IntValidator { bottom: 0; top: 1440 }
-                            onTextEdited: draft.setProperty(row.index, "estimate", text)
+                            // While migrating unfinished input, allow edits in either locale.
+                            validator: row.estimateLocale === dialog.currentEstimateLocale ? estimateValidator : null
+                            IntValidator {
+                                id: estimateValidator
+                                bottom: 0
+                                top: 1440
+                                locale: row.estimateLocale
+                            }
+                            onTextEdited: {
+                                const locale = Qt.locale()
+                                if (row.estimateLocale === locale.name || !dialog.reformatEstimate(row, locale, true))
+                                    draft.setProperty(row.index, "estimate", text)
+                            }
                             onActiveFocusChanged: form.reveal(row, durationField)
                         }
                         ToolButton {
