@@ -562,8 +562,13 @@ private slots:
         QVERIFY(date && calendar);
         click(window, date);
         QTRY_VERIFY(calendar->property("opened").toBool());
-        QTest::keyClick(window, Qt::Key_Escape);
+        auto *calendarInput = item(window->contentItem(), "calendarInput");
+        QVERIFY(calendarInput && calendarInput->hasActiveFocus());
+        calendarInput->setProperty("text", "2027-01-14");
+        QTest::keyClick(window, Qt::Key_Return);
         QTRY_VERIFY(!calendar->property("visible").toBool());
+        QCOMPARE(backend.selectedDate(), "2027-01-14");
+        backend.showToday();
 
         auto *help = window->findChild<QObject *>("help");
         QVERIFY(help);

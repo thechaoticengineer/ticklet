@@ -31,7 +31,13 @@ ApplicationWindow {
 
     function isoDate(text) {
         const parts = text.split("-")
-        return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]))
+        return localDate(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]))
+    }
+
+    function localDate(year, month, day) {
+        const date = new Date(2000, 0, 1, 12)
+        date.setFullYear(year, month, day)
+        return date
     }
 
     function addTask() {
@@ -535,19 +541,59 @@ ApplicationWindow {
         background: Rectangle { color: theme.background; border.color: win.lineColor; radius: theme.radius }
 
         property date month: new Date()
+        property string problem: ""
 
         function showDay() {
-            month = new Date(win.day.getFullYear(), win.day.getMonth(), 1)
+            month = win.localDate(win.day.getFullYear(), win.day.getMonth(), 1)
+            calendarInput.text = backend.selectedDate
+            problem = ""
             open()
         }
 
         function shiftMonth(amount) {
-            month = new Date(month.getFullYear(), month.getMonth() + amount, 1)
+            month = win.localDate(month.getFullYear(), month.getMonth() + amount, 1)
+        }
+
+        function choose(date) {
+            if (backend.selectDate(date))
+                close()
+            else
+                problem = backend.error
+        }
+
+        onOpened: {
+            calendarInput.forceActiveFocus()
+            calendarInput.selectAll()
         }
 
         ColumnLayout {
             LayoutMirroring.enabled: win.rightToLeft
             LayoutMirroring.childrenInherit: true
+
+            RowLayout {
+                Layout.fillWidth: true
+
+                TextField {
+                    id: calendarInput
+                    objectName: "calendarInput"
+                    Layout.fillWidth: true
+                    placeholderText: qsTr("Date (YYYY-MM-DD)")
+                    selectByMouse: true
+                    onAccepted: calendar.choose(text)
+                }
+                Button {
+                    text: qsTr("Go")
+                    onClicked: calendar.choose(calendarInput.text)
+                }
+            }
+
+            Label {
+                Layout.fillWidth: true
+                visible: text.length > 0
+                text: calendar.problem
+                wrapMode: Text.Wrap
+                color: theme.colors.red || theme.foreground
+            }
 
             RowLayout {
                 Layout.fillWidth: true
@@ -579,10 +625,7 @@ ApplicationWindow {
                     const language = translator.language
                     return Qt.locale()
                 }
-                onClicked: function(date) {
-                    if (backend.selectDate(Qt.formatDate(date, "yyyy-MM-dd")))
-                        calendar.close()
-                }
+                onClicked: date => calendar.choose(Qt.formatDate(date, "yyyy-MM-dd"))
             }
         }
     }
