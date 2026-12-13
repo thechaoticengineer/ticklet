@@ -83,8 +83,17 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+?"; enabled: !win.modalOpen || help.opened; onActivated: help.opened ? help.close() : help.open() }
 
     component RevealScrollView: ScrollView {
+        readonly property string dayKey: backend.selectedDate
         contentWidth: availableWidth
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+
+        onDayKeyChanged: {
+            const viewport = contentItem as Flickable
+            if (viewport) {
+                viewport.cancelFlick()
+                viewport.contentY = viewport.originY
+            }
+        }
 
         function reveal(row) {
             const viewport = contentItem as Flickable

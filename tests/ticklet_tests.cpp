@@ -750,6 +750,17 @@ private slots:
             QVERIFY(center >= 0 && center <= scheduleView->height());
         }
 
+        const QString firstDay = backend.selectedDate();
+        last->forceActiveFocus();
+        QTRY_VERIFY(firstSlot->mapToItem(scroll, QPointF()).y() < 0);
+        backend.shiftDay(1);
+        QTest::keyClick(window, Qt::Key_N, Qt::ControlModifier);
+        input->setProperty("text", "Tomorrow's first task");
+        QTest::keyClick(window, Qt::Key_Return);
+        QCOMPARE(backend.tasks().first().toMap().value("title").toString(), "Tomorrow's first task");
+        QTRY_VERIFY(firstSlot->mapToItem(scroll, QPointF()).y() >= 0);
+        QVERIFY(backend.selectDate(firstDay));
+
         const QString firstId = backend.tasks().first().toMap().value("id").toString();
         QVERIFY(backend.editTask(firstId, longTitle, backend.selectedDate(), 0));
         first->forceActiveFocus();
