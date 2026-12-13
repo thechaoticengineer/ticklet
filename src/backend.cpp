@@ -270,8 +270,12 @@ bool Backend::save(QList<Item> items, int blockMinutes) {
 
     // Check the previous contents while holding the lock so another window's changes are preserved.
     QLockFile lock(m_path + ".lock");
-    if (!lock.tryLock(0))
-        return fail(tr("The planner is being saved by another window. Try again."), ErrorKind::Storage);
+    if (!lock.tryLock(0)) {
+        const QString message = lock.error() == QLockFile::LockFailedError
+            ? tr("The planner is being saved by another window. Try again.")
+            : saveError;
+        return fail(message, ErrorKind::Storage);
+    }
     QFile existing(m_path);
     if (existing.exists() != m_savedBytes.has_value()
         || (m_savedBytes && (!existing.open(QIODevice::ReadOnly) || existing.readAll() != *m_savedBytes

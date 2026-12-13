@@ -4,6 +4,7 @@
 #include <QJsonObject>
 #include <QLocalServer>
 #include <QLocalSocket>
+#include <QLockFile>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickItem>
@@ -254,6 +255,32 @@ private slots:
         QFile file(path);
         QVERIFY(file.open(QIODevice::ReadOnly));
         QCOMPARE(file.readAll(), damaged);
+    }
+
+    void distinguishesLockContentionFromUnwritableStorage() {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("tasks.json");
+        Backend backend(path);
+        QVERIFY(backend.addTask("Saved task"));
+
+        QLockFile otherWindow(path + ".lock");
+        QVERIFY(otherWindow.tryLock(0));
+        QVERIFY(!backend.addTask("Would write while locked"));
+        QCOMPARE(backend.error(), "The planner is being saved by another window. Try again.");
+        otherWindow.unlock();
+
+        const auto permissions = QFile::permissions(dir.path());
+        QVERIFY(QFile::setPermissions(dir.path(), QFileDevice::ReadOwner | QFileDevice::ExeOwner));
+        if (QFileInfo(dir.path()).isWritable()) {
+            QVERIFY(QFile::setPermissions(dir.path(), permissions));
+            QSKIP("The current user can write to a read-only directory.");
+        }
+        const bool saved = backend.addTask("Would write to a read-only directory");
+        QVERIFY(QFile::setPermissions(dir.path(), permissions));
+        QVERIFY(!saved);
+        QCOMPARE(backend.error(), "Could not save your changes.");
+        QCOMPARE(backend.tasks().first().toMap().value("title").toString(), "Saved task");
+        QVERIFY(backend.tasks().at(1).toMap().isEmpty());
     }
 
     void savesBlockLengthAndStartsTheFirstBlock() {
