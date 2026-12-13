@@ -230,18 +230,6 @@ QVariantList Backend::templateTasksFromSelectedDate() const {
     return draft;
 }
 
-bool Backend::saveTemplate(const QString &id, const QString &name, const QList<int> &weekdays) {
-    if (id.isEmpty())
-        return saveTemplate(id, name, weekdays, templateTasksFromSelectedDate());
-    const auto workTemplate = std::find_if(m_state.templates.cbegin(), m_state.templates.cend(), withId(id));
-    if (workTemplate == m_state.templates.cend())
-        return fail(tr("Choose a saved template."));
-    QVariantList draft;
-    for (const TemplateTask &task : workTemplate->tasks)
-        draft.append(QVariantMap{{"title", task.title}, {"minutes", task.minutes}});
-    return saveTemplate(id, name, weekdays, draft);
-}
-
 bool Backend::saveTemplate(const QString &id, const QString &name, const QList<int> &weekdays,
                            const QVariantList &draftTasks) {
     const QString title = name.trimmed();

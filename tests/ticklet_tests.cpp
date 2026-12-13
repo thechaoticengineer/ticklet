@@ -243,7 +243,7 @@ private slots:
         QVERIFY(backend.moveTask(writing, 3));
         QVERIFY(backend.saveEntry({}, "Source appointment", "2027-01-03", "10:00"));
         QVERIFY(backend.saveEntry({}, "Monday appointment", "2027-01-04", "11:00"));
-        QVERIFY(backend.saveTemplate({}, "Deep work", {1, 5}));
+        QVERIFY(backend.saveTemplate({}, "Deep work", {1, 5}, backend.templateTasksFromSelectedDate()));
         const QString deepWork = backend.workTemplates().first().toMap().value("id").toString();
 
         QVERIFY(backend.selectDate("2027-01-04"));
@@ -259,7 +259,7 @@ private slots:
         QVERIFY(backend.selectDate("2027-01-05"));
         QVERIFY(backend.tasks().first().toMap().isEmpty());
         QVERIFY(backend.addTask("Planning"));
-        QVERIFY(backend.saveTemplate({}, "Plan the week", {1}));
+        QVERIFY(backend.saveTemplate({}, "Plan the week", {1}, backend.templateTasksFromSelectedDate()));
         QCOMPARE(backend.workTemplates().first().toMap().value("id").toString(), deepWork);
         QCOMPARE(backend.workTemplates().first().toMap().value("weekdays").toList(), QVariantList({5}));
         QCOMPARE(backend.workTemplates().last().toMap().value("weekdays").toList(), QVariantList({1}));
@@ -311,7 +311,7 @@ private slots:
         QVERIFY(backend.selectDate("2027-01-03"));
         QVERIFY(backend.addTask("First"));
         QVERIFY(backend.addTask("Second"));
-        QVERIFY(backend.saveTemplate({}, "Monday", {1}));
+        QVERIFY(backend.saveTemplate({}, "Monday", {1}, backend.templateTasksFromSelectedDate()));
         const QString id = backend.workTemplates().first().toMap().value("id").toString();
 
         QVERIFY(backend.setSettings(50, 1, 1));
@@ -710,47 +710,88 @@ private slots:
 
         auto *openTemplates = item(window->contentItem(), "templatesButton");
         auto *dialog = window->findChild<QObject *>("templates");
-        QVERIFY(openTemplates && dialog);
+        auto *editor = window->findChild<QObject *>("templateEditor");
+        QVERIFY(openTemplates && dialog && editor);
         click(window, openTemplates);
         QTRY_VERIFY(dialog->property("opened").toBool());
+        auto *newTemplate = item(window->contentItem(), "newTemplate");
+        QVERIFY(newTemplate);
+        click(window, newTemplate);
+        QTRY_VERIFY(editor->property("opened").toBool());
         auto *name = item(window->contentItem(), "templateName");
         auto *monday = item(window->contentItem(), "templateWeekday1");
         auto *friday = item(window->contentItem(), "templateWeekday5");
         auto *save = item(window->contentItem(), "saveTemplate");
-        QVERIFY(name && monday && friday && save);
+        auto *copy = item(window->contentItem(), "copyTemplateTasks");
+        auto *add = item(window->contentItem(), "addTemplateTask");
+        QVERIFY(name && monday && friday && save && copy && add);
+        QVERIFY(!item(window->contentItem(), "templateTaskTitle0"));
+        click(window, copy);
+        auto *copiedTitle = item(window->contentItem(), "templateTaskTitle0");
+        QVERIFY(copiedTitle);
+        QCOMPARE(copiedTitle->property("text").toString(), "Writing");
+        QVERIFY(!item(window->contentItem(), "templateTaskTitle1"));
         auto *mondayLabel = monday->property("contentItem").value<QQuickItem *>();
         QVERIFY(mondayLabel && mondayLabel->implicitHeight() > 0);
         QVERIFY(mondayLabel->height() >= mondayLabel->implicitHeight());
         name->setProperty("text", "Work plan January — Europe");
-        click(window, monday);
-        click(window, friday);
+        monday->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_Space);
+        friday->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_Space);
         click(window, save);
         QTRY_VERIFY(!dialog->property("visible").toBool());
         QCOMPARE(backend.workTemplates().first().toMap().value("weekdays").toList(), QVariantList({1, 5}));
 
         click(window, openTemplates);
         QTRY_VERIFY(dialog->property("opened").toBool());
+        auto *editTemplate = item(window->contentItem(), "editTemplate");
+        auto *picker = item(window->contentItem(), "templatePicker");
+        QVERIFY(editTemplate && picker);
+        click(window, editTemplate);
+        QTRY_VERIFY(editor->property("opened").toBool());
         auto *assignment = item(window->contentItem(), "templateAssignment1");
         QVERIFY(assignment);
         monday->forceActiveFocus();
         QTest::keyClick(window, Qt::Key_Space);
         QCOMPARE(assignment->property("text").toString(), "Clears assignment to Work plan January — Europe");
         QTest::keyClick(window, Qt::Key_Escape);
-        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QTRY_VERIFY(!editor->property("visible").toBool());
+        QTRY_VERIFY(editTemplate->hasActiveFocus());
         QCOMPARE(backend.workTemplates().first().toMap().value("weekdays").toList(), QVariantList({1, 5}));
 
-        QVERIFY(backend.saveTemplate({}, "Work plan January — Americas", {2}));
-
+        QVERIFY(backend.saveTemplate({}, "Work plan January — Americas", {2}, backend.templateTasksFromSelectedDate()));
         QVERIFY(backend.addTask("Reading"));
-        click(window, openTemplates);
-        QTRY_VERIFY(dialog->property("opened").toBool());
-        auto *picker = item(window->contentItem(), "templatePicker");
-        QVERIFY(picker);
-        click(window, picker);
-        QTest::keyClick(window, Qt::Key_Home);
-        QTest::keyClick(window, Qt::Key_Return);
-        QTRY_COMPARE(picker->property("currentIndex").toInt(), 0);
-        name->setProperty("text", "Writing and reading");
+        click(window, newTemplate);
+        QTRY_VERIFY(editor->property("opened").toBool());
+        QVERIFY(!item(window->contentItem(), "templateTaskTitle0"));
+        name->setProperty("text", "Evening tasks");
+        click(window, add);
+        auto *firstTitle = item(window->contentItem(), "templateTaskTitle0");
+        QVERIFY(firstTitle);
+        QTRY_VERIFY(firstTitle->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_X);
+        click(window, add);
+        auto *secondTitle = item(window->contentItem(), "templateTaskTitle1");
+        QVERIFY(secondTitle);
+        QTRY_VERIFY(secondTitle->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Y);
+        auto *secondDuration = item(window->contentItem(), "templateTaskDuration1");
+        QVERIFY(secondDuration);
+        click(window, secondDuration);
+        QTest::keyClick(window, Qt::Key_2);
+        QTest::keyClick(window, Qt::Key_5);
+        click(window, add);
+        auto *thirdTitle = item(window->contentItem(), "templateTaskTitle2");
+        auto *removeThird = item(window->contentItem(), "removeTemplateTask2");
+        auto *moveSecond = item(window->contentItem(), "moveTemplateTaskUp1");
+        QVERIFY(thirdTitle && removeThird && moveSecond);
+        QTRY_VERIFY(thirdTitle->hasActiveFocus());
+        click(window, removeThird);
+        click(window, moveSecond);
+        auto *movedTitle = item(window->contentItem(), "templateTaskTitle0");
+        QVERIFY(movedTitle);
+        QCOMPARE(movedTitle->property("text").toString(), "y");
         auto *tuesdayAssignment = item(window->contentItem(), "templateAssignment2");
         auto *tuesday = item(window->contentItem(), "templateWeekday2");
         QVERIFY(assignment && tuesdayAssignment && tuesday);
@@ -769,6 +810,22 @@ private slots:
         QCOMPARE(backend.workTemplates().first().toMap().value("weekdays").toList(), QVariantList({5}));
         QVERIFY(backend.workTemplates().at(1).toMap().value("weekdays").toList().isEmpty());
         QCOMPARE(backend.workTemplates().last().toMap().value("weekdays").toList(), QVariantList({1, 2}));
+        const QVariantMap y{{"title", "y"}, {"minutes", 25}};
+        const QVariantMap x{{"title", "x"}, {"minutes", 0}};
+        QCOMPARE(backend.workTemplates().last().toMap().value("tasks").toList(), QVariantList({y, x}));
+
+        click(window, openTemplates);
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        click(window, editTemplate);
+        QTRY_VERIFY(editor->property("opened").toBool());
+        auto *duration = item(window->contentItem(), "templateTaskDuration0");
+        QVERIFY(duration);
+        click(window, duration);
+        QTest::keyClick(window, Qt::Key_4);
+        QTest::keyClick(window, Qt::Key_5);
+        click(window, save);
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QCOMPARE(backend.tasks().first().toMap().value("minutes").toInt(), 0);
 
         click(window, openTemplates);
         QTRY_VERIFY(dialog->property("opened").toBool());
@@ -798,6 +855,7 @@ private slots:
         click(window, confirm);
         QTRY_VERIFY(!dialog->property("visible").toBool());
         QCOMPARE(backend.tasks().first().toMap().value("title").toString(), "Writing");
+        QCOMPARE(backend.tasks().first().toMap().value("minutes").toInt(), 45);
         QVERIFY(backend.tasks().at(1).toMap().isEmpty());
 
         click(window, openTemplates);
@@ -813,18 +871,25 @@ private slots:
 
         const QString ownName = QString("Weekend planning and preparation for the upcoming week ").repeated(4).trimmed();
         const QString otherName = QString("Recurring work planning and team coordination across shifts ").repeated(4).trimmed();
-        QVERIFY(backend.saveTemplate(backend.workTemplates().first().toMap().value("id").toString(), ownName, {6, 7}));
-        QVERIFY(backend.saveTemplate(backend.workTemplates().at(1).toMap().value("id").toString(),
-                                     otherName, {1, 2, 3, 4, 5}));
+        const QVariantMap first = backend.workTemplates().first().toMap();
+        const QVariantMap second = backend.workTemplates().at(1).toMap();
+        QVERIFY(backend.saveTemplate(first.value("id").toString(), ownName, {6, 7}, first.value("tasks").toList()));
+        QVERIFY(backend.saveTemplate(second.value("id").toString(), otherName, {1, 2, 3, 4, 5},
+                                     second.value("tasks").toList()));
         click(window, openTemplates);
         QTRY_VERIFY(dialog->property("opened").toBool());
+        click(window, editTemplate);
+        QTRY_VERIFY(editor->property("opened").toBool());
         auto *sunday = item(window->contentItem(), "templateWeekday7");
         auto *sundayNotice = item(window->contentItem(), "templateAssignment7");
-        auto *weekdayScroll = item(window->contentItem(), "templateWeekdayScroll");
+        auto *weekdayScroll = item(window->contentItem(), "templateForm");
         QVERIFY(sunday && sundayNotice && weekdayScroll);
 
         monday->forceActiveFocus();
-        QTest::keyClick(window, Qt::Key_Down);
+        auto *viewport = weekdayScroll->property("contentItem").value<QQuickItem *>();
+        QVERIFY(viewport);
+        viewport->setProperty("contentY", viewport->property("contentY").toReal()
+                              + monday->mapToItem(weekdayScroll, QPointF(0, monday->height())).y() + 10);
         QTRY_VERIFY(monday->mapToItem(weekdayScroll, QPointF(0, monday->height())).y() < 0);
         QVERIFY(monday->hasActiveFocus());
         QTest::keyClick(window, Qt::Key_Space);
@@ -857,11 +922,13 @@ private slots:
         QTRY_VERIFY(sundayNotice->mapToItem(weekdayScroll, QPointF(0, sundayNotice->height())).y()
                     <= weekdayScroll->height() + 1);
         QTest::keyClick(window, Qt::Key_Escape);
-        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QTRY_VERIFY(!editor->property("visible").toBool());
 
-        click(window, openTemplates);
-        QTRY_VERIFY(dialog->property("opened").toBool());
+        click(window, editTemplate);
+        QTRY_VERIFY(editor->property("opened").toBool());
         QTRY_VERIFY(monday->mapToItem(weekdayScroll, QPointF()).y() >= 0);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!editor->property("visible").toBool());
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!dialog->property("visible").toBool());
 

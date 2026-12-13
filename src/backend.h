@@ -48,7 +48,6 @@ public:
     Q_INVOKABLE bool saveEntry(const QString &id, const QString &title, const QString &date, const QString &time);
     Q_INVOKABLE bool removeItem(const QString &id);
     Q_INVOKABLE QVariantList templateTasksFromSelectedDate() const;
-    Q_INVOKABLE bool saveTemplate(const QString &id, const QString &name, const QList<int> &weekdays);
     Q_INVOKABLE bool saveTemplate(const QString &id, const QString &name, const QList<int> &weekdays,
                                   const QVariantList &draftTasks);
     Q_INVOKABLE bool loadTemplate(const QString &id, bool replace);
