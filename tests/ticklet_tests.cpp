@@ -230,6 +230,61 @@ private slots:
         QVERIFY(backend.schedule().isEmpty());
     }
 
+    void preservesNumberedTasksWhenLoweringDailyLimits() {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("tasks.json");
+        QVERIFY(write(path, R"({
+            "version": 1,
+            "blockMinutes": 45,
+            "items": [{
+                "id": "legacy", "title": "Already saved", "date": "2027-01-14",
+                "slot": 7, "minutes": 0, "done": true
+            }]
+        })"));
+        Backend backend(path);
+        QVERIFY(backend.selectDate("2027-01-14"));
+        QCOMPARE(backend.blockMinutes(), 45);
+        QCOMPARE(backend.dailyTaskLimit(), 7);
+        QCOMPARE(backend.topPriorityCount(), 3);
+        const auto legacy = backend.tasks().at(6);
+
+        QVERIFY(backend.setSettings(30, 10, 4));
+        QCOMPARE(backend.tasks().size(), 10);
+        QCOMPARE(backend.topPriorityCount(), 4);
+        QVERIFY(backend.addTask("First"));
+        const QString firstId = backend.tasks().first().toMap().value("id").toString();
+        QVERIFY(backend.addTask("Tenth"));
+        const QString tenthId = backend.tasks().at(1).toMap().value("id").toString();
+        QVERIFY(backend.moveTask(tenthId, 10));
+
+        QVERIFY(backend.setSettings(30, 2, 4));
+        QCOMPARE(backend.topPriorityCount(), 2);
+        QVERIFY(!backend.addTask("A free slot but a full day"));
+        QVERIFY(!backend.moveTask(tenthId, 9));
+        QVERIFY(backend.saveEntry({}, "Dentist", "2027-01-14", "10:30"));
+
+        Backend reopened(path);
+        QVERIFY(reopened.selectDate("2027-01-14"));
+        QCOMPARE(reopened.blockMinutes(), 30);
+        QCOMPARE(reopened.dailyTaskLimit(), 2);
+        QCOMPARE(reopened.topPriorityCount(), 2);
+        QCOMPARE(reopened.tasks().at(6), legacy);
+        QCOMPARE(reopened.tasks().at(9).toMap().value("id").toString(), tenthId);
+        QCOMPARE(reopened.schedule().first().toMap().value("title").toString(), "Dentist");
+        QVERIFY(reopened.removeItem("legacy"));
+        QVERIFY(!reopened.addTask("Still full"));
+        QVERIFY(reopened.removeItem(firstId));
+        QVERIFY(reopened.addTask("A free place"));
+        QCOMPARE(reopened.tasks().first().toMap().value("title").toString(), "A free place");
+        QVERIFY(!reopened.addTask("Full again"));
+        QVERIFY(!reopened.setSettings(30, 0, 0));
+        QVERIFY(!reopened.setSettings(30, reopened.maximumTaskLimit() + 1, 0));
+        QVERIFY(reopened.setSettings(30, 2, 0));
+        const Backend withoutPriorities(path);
+        QCOMPARE(withoutPriorities.dailyTaskLimit(), 2);
+        QCOMPARE(withoutPriorities.topPriorityCount(), 0);
+    }
+
     void protectsUnreadableAndNewerData() {
         QTemporaryDir dir;
         const QString path = dir.filePath("tasks.json");
@@ -288,7 +343,7 @@ private slots:
         const QString path = dir.filePath("tasks.json");
         Backend backend(path);
         QCOMPARE(backend.blockMinutes(), 50);
-        QVERIFY(backend.setBlockMinutes(45));
+        QVERIFY(backend.setSettings(45, backend.dailyTaskLimit(), backend.topPriorityCount()));
         QVERIFY(backend.addTask("Writing"));
         const QString id = backend.tasks().first().toMap().value("id").toString();
         QVERIFY(backend.editTask(id, "Writing", backend.selectedDate(), 90));
@@ -610,12 +665,52 @@ private slots:
         QVERIFY(settings);
         QTRY_VERIFY(settings->property("opened").toBool());
         auto *length = item(window->contentItem(), "blockLength");
+        auto *limit = item(window->contentItem(), "dailyTaskLimit");
+        auto *priorities = item(window->contentItem(), "topPriorityCount");
         auto *saveSettings = item(window->contentItem(), "saveSettings");
-        QVERIFY(length && saveSettings);
+        QVERIFY(length && limit && priorities && saveSettings);
         length->setProperty("value", 40);
+        limit->setProperty("value", 10);
+        priorities->setProperty("value", 4);
         click(window, saveSettings);
         QCOMPARE(backend.blockMinutes(), 40);
+        QCOMPARE(backend.dailyTaskLimit(), 10);
+        QCOMPARE(backend.topPriorityCount(), 4);
         QTRY_VERIFY(!settings->property("visible").toBool());
+
+        auto *fourthSlot = item(window->contentItem(), "taskSlot4");
+        auto *fifthSlot = item(window->contentItem(), "taskSlot5");
+        QVERIFY(fourthSlot && fifthSlot);
+        QVERIFY(fourthSlot->parentItem()->property("topPriority").toBool());
+        QVERIFY(!fifthSlot->parentItem()->property("topPriority").toBool());
+        QVERIFY(item(window->contentItem(), "taskSlot10"));
+        QVERIFY(backend.addTask("Retained work"));
+        const QString retainedId = backend.tasks().at(1).toMap().value("id").toString();
+        QVERIFY(backend.moveTask(retainedId, 10));
+
+        QTest::keyClick(window, Qt::Key_Comma, Qt::ControlModifier);
+        QTRY_VERIFY(settings->property("opened").toBool());
+        limit->setProperty("value", 2);
+        QTRY_COMPARE(priorities->property("value").toInt(), 2);
+        click(window, saveSettings);
+        QTRY_VERIFY(!settings->property("visible").toBool());
+        QCOMPARE(backend.dailyTaskLimit(), 2);
+        QCOMPARE(backend.topPriorityCount(), 2);
+        auto *retainedActions = item(window->contentItem(), "taskActions10");
+        QVERIFY(retainedActions && retainedActions->isVisible());
+        QVERIFY(!item(window->contentItem(), "taskSlot4"));
+        retainedActions->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_Space);
+        QQuickItem *moveRetainedUp = nullptr;
+        QTRY_VERIFY((moveRetainedUp = item(window->contentItem(), "moveTaskUp10")) && moveRetainedUp->isVisible());
+        click(window, moveRetainedUp);
+        QTRY_COMPARE(backend.tasks().size(), 2);
+        QCOMPARE(backend.tasks().at(1).toMap().value("id").toString(), retainedId);
+        auto *movedCheck = item(window->contentItem(), "taskCheck2");
+        QVERIFY(movedCheck);
+        QTRY_VERIFY(movedCheck->hasActiveFocus());
+        QVERIFY(backend.removeItem(retainedId));
+        QVERIFY(backend.setSettings(40, 7, 3));
 
         auto *addEntry = item(window->contentItem(), "addEntryButton");
         QVERIFY(addEntry);

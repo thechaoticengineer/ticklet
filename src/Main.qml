@@ -28,6 +28,8 @@ ApplicationWindow {
     readonly property bool modalOpen: calendar.opened || editor.opened || deletion.opened || settings.opened || help.opened
     readonly property var timer: backend.focusTimer
     readonly property bool timerBusy: timer.running || timer.paused || timer.betweenBlocks
+    readonly property var dayTasks: backend.tasks
+    readonly property int firstOtherTask: nextVisibleTaskSlot(backend.topPriorityCount - 1, 1)
 
     function isoDate(text) {
         const parts = text.split("-")
@@ -48,12 +50,15 @@ ApplicationWindow {
     }
 
     function focusTask(from, direction) {
-        const tasks = backend.tasks
-        for (let i = from + direction; i >= 0 && i < tasks.length; i += direction) {
-            if (tasks[i].id) {
-                const row = taskRows.itemAt(i) as WorkRow
-                row.focusCheck()
-                return true
+        const start = direction < 0 ? Math.min(from - 1, dayTasks.length - 1) : from + direction
+        for (let i = start; i >= 0 && i < dayTasks.length; i += direction) {
+            if (dayTasks[i].id) {
+                const slot = taskRows.itemAt(i) as Loader
+                const row = slot.item as WorkRow
+                if (row) {
+                    row.focusCheck()
+                    return true
+                }
             }
         }
         return false
@@ -62,6 +67,19 @@ ApplicationWindow {
     function focusNearTask(index) {
         if (!focusTask(index, 1) && !focusTask(index, -1))
             taskInput.forceActiveFocus()
+    }
+
+    function nextVisibleTaskSlot(from, direction) {
+        for (let i = from + direction; i >= 0 && i < dayTasks.length; i += direction) {
+            if (i < backend.dailyTaskLimit || dayTasks[i].id)
+                return i
+        }
+        return -1
+    }
+
+    function moveTask(id, destination) {
+        if (backend.moveTask(id, destination + 1))
+            Qt.callLater(win.focusTask, destination - 1, 1)
     }
 
     function estimateText(minutes, block) {
@@ -245,20 +263,31 @@ ApplicationWindow {
 
                             Repeater {
                                 id: taskRows
-                                model: 7
+                                model: backend.maximumTaskLimit
 
-                                delegate: WorkRow {}
+                                delegate: Loader {
+                                    id: slot
+                                    required property int index
+                                    readonly property var task: win.dayTasks[index] || ({})
+
+                                    Layout.fillWidth: true
+                                    active: index < backend.dailyTaskLimit || !!task.id
+                                    visible: active
+                                    sourceComponent: WorkRow {
+                                        index: slot.index
+                                        task: slot.task
+                                    }
+                                }
                             }
 
                             component WorkRow: ColumnLayout {
                                 id: row
                                 required property int index
-                                readonly property var task: backend.tasks[index]
+                                required property var task
                                 readonly property bool occupied: !!task.id
-                                readonly property bool topPriority: index < 3
+                                readonly property bool topPriority: index < backend.topPriorityCount
                                 readonly property bool focused: occupied && (check.activeFocus || taskTimer.activeFocus || taskActions.activeFocus)
 
-                                Layout.fillWidth: true
                                 spacing: 4
 
                                 Keys.onUpPressed: win.focusTask(row.index, -1)
@@ -272,8 +301,9 @@ ApplicationWindow {
                                     Layout.fillWidth: true
                                     Layout.topMargin: row.index === 0 ? 6 : 12
                                     Layout.bottomMargin: 3
-                                    visible: row.index === 0 || row.index === 3
-                                    text: row.index === 0 ? qsTr("Top priorities") : qsTr("Other tasks")
+                                    visible: (row.index === 0 && row.topPriority) || row.index === win.firstOtherTask
+                                    text: row.topPriority ? qsTr("Top priorities")
+                                        : backend.topPriorityCount > 0 ? qsTr("Other tasks") : qsTr("Work tasks")
                                     font.pixelSize: 14
                                     font.weight: Font.DemiBold
                                 }
@@ -370,28 +400,31 @@ ApplicationWindow {
                                             onClicked: taskMenu.open()
                                             Menu {
                                                 id: taskMenu
-                                                    property int moveFocusTo: -1
+                                                readonly property int previousSlot: win.nextVisibleTaskSlot(row.index, -1)
+                                                readonly property int nextSlot: win.nextVisibleTaskSlot(row.index, 1)
+                                                property int destination: -1
+                                                property string movedTaskId: ""
 
-                                                    function moveBy(step) {
-                                                        const destination = row.index + step
-                                                        if (backend.moveTask(row.task.id, destination + 1))
-                                                            moveFocusTo = destination
-                                                    }
+                                                function moveTo(index) {
+                                                    destination = index
+                                                    movedTaskId = row.task.id
+                                                }
 
-                                                    onAboutToShow: moveFocusTo = -1
-                                                    onClosed: if (moveFocusTo >= 0) win.focusTask(moveFocusTo - 1, 1)
+                                                onAboutToShow: destination = -1
+                                                // Moving a retained task can remove this row from the model.
+                                                onClosed: if (destination >= 0) win.moveTask(movedTaskId, destination)
 
                                                 MenuItem { text: qsTr("Edit"); onTriggered: editor.edit(row.task, false) }
                                                 MenuItem {
-                                                        objectName: "moveTaskUp" + (row.index + 1)
+                                                    objectName: "moveTaskUp" + (row.index + 1)
                                                     text: qsTr("Move up")
-                                                    enabled: row.index > 0
-                                                        onTriggered: taskMenu.moveBy(-1)
+                                                    enabled: taskMenu.previousSlot >= 0
+                                                    onTriggered: taskMenu.moveTo(taskMenu.previousSlot)
                                                 }
                                                 MenuItem {
                                                     text: qsTr("Move down")
-                                                    enabled: row.index < 6
-                                                        onTriggered: taskMenu.moveBy(1)
+                                                    enabled: taskMenu.nextSlot >= 0
+                                                    onTriggered: taskMenu.moveTo(taskMenu.nextSlot)
                                                 }
                                                 MenuItem { text: qsTr("Delete"); onTriggered: deletion.confirm(row.task) }
                                             }
@@ -877,6 +910,8 @@ ApplicationWindow {
 
         onAboutToShow: {
             blockLength.value = backend.blockMinutes
+            taskLimit.value = backend.dailyTaskLimit
+            priorityCount.value = backend.topPriorityCount
             problem = ""
         }
         onClosed: backend.clearInputError()
@@ -895,6 +930,26 @@ ApplicationWindow {
                 editable: true
                 Accessible.name: qsTr("Work block length in minutes")
             }
+            Label { text: qsTr("Daily work task limit") }
+            SpinBox {
+                id: taskLimit
+                objectName: "dailyTaskLimit"
+                Layout.fillWidth: true
+                from: 1
+                to: backend.maximumTaskLimit
+                editable: true
+                Accessible.name: qsTr("Daily work task limit")
+            }
+            Label { text: qsTr("Top priorities") }
+            SpinBox {
+                id: priorityCount
+                objectName: "topPriorityCount"
+                Layout.fillWidth: true
+                from: 0
+                to: taskLimit.value
+                editable: true
+                Accessible.name: qsTr("Top priorities")
+            }
             Label {
                 Layout.fillWidth: true
                 text: settings.problem
@@ -909,7 +964,7 @@ ApplicationWindow {
                     objectName: "saveSettings"
                     text: qsTr("Save")
                     onClicked: {
-                        if (backend.setBlockMinutes(blockLength.value))
+                        if (backend.setSettings(blockLength.value, taskLimit.value, priorityCount.value))
                             settings.close()
                         else
                             settings.problem = backend.error
