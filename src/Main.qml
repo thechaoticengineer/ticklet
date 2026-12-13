@@ -256,7 +256,7 @@ ApplicationWindow {
                                 readonly property var task: backend.tasks[index]
                                 readonly property bool occupied: !!task.id
                                 readonly property bool topPriority: index < 3
-                                readonly property bool focused: check.activeFocus || taskTimer.activeFocus || taskActions.activeFocus
+                                readonly property bool focused: occupied && (check.activeFocus || taskTimer.activeFocus || taskActions.activeFocus)
 
                                 Layout.fillWidth: true
                                 spacing: 4
@@ -370,16 +370,28 @@ ApplicationWindow {
                                             onClicked: taskMenu.open()
                                             Menu {
                                                 id: taskMenu
+                                                    property int moveFocusTo: -1
+
+                                                    function moveBy(step) {
+                                                        const destination = row.index + step
+                                                        if (backend.moveTask(row.task.id, destination + 1))
+                                                            moveFocusTo = destination
+                                                    }
+
+                                                    onAboutToShow: moveFocusTo = -1
+                                                    onClosed: if (moveFocusTo >= 0) win.focusTask(moveFocusTo - 1, 1)
+
                                                 MenuItem { text: qsTr("Edit"); onTriggered: editor.edit(row.task, false) }
                                                 MenuItem {
+                                                        objectName: "moveTaskUp" + (row.index + 1)
                                                     text: qsTr("Move up")
                                                     enabled: row.index > 0
-                                                    onTriggered: backend.moveTask(row.task.id, row.index)
+                                                        onTriggered: taskMenu.moveBy(-1)
                                                 }
                                                 MenuItem {
                                                     text: qsTr("Move down")
                                                     enabled: row.index < 6
-                                                    onTriggered: backend.moveTask(row.task.id, row.index + 2)
+                                                        onTriggered: taskMenu.moveBy(1)
                                                 }
                                                 MenuItem { text: qsTr("Delete"); onTriggered: deletion.confirm(row.task) }
                                             }
