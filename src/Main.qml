@@ -346,7 +346,11 @@ ApplicationWindow {
                                                 text: "▶"
                                                 Accessible.name: qsTr("Start timer")
                                                 onActiveFocusChanged: if (activeFocus) taskScroll.reveal(row)
-                                                onClicked: backend.startFocus(row.task.id)
+                                                onClicked: {
+                                                    const returnFocus = activeFocus
+                                                    if (backend.startFocus(row.task.id) && returnFocus)
+                                                        row.focusCheck()
+                                                }
                                             }
 
                                         ToolButton {

@@ -731,6 +731,15 @@ private slots:
         QTest::keyClick(window, Qt::Key_Down);
         QVERIFY(last->hasActiveFocus());
 
+        lastTimer->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_Space);
+        QVERIFY(backend.focusTimer()->running());
+        QCOMPARE(backend.focusTimer()->title(), "Task 7");
+        QVERIFY(last->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Up);
+        QVERIFY(sixth->hasActiveFocus());
+        backend.focusTimer()->reset();
+
         for (int i = 0; i < 12; ++i)
             QVERIFY(backend.saveEntry({}, QString("Entry %1").arg(i), backend.selectedDate(),
                                       QString("11:%1").arg(i, 2, 10, QLatin1Char('0'))));
