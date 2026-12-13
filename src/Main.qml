@@ -53,9 +53,10 @@ ApplicationWindow {
             if (tasks[i].id) {
                 const row = taskRows.itemAt(i) as WorkRow
                 row.focusCheck()
-                return
+                return true
             }
         }
+        return false
     }
 
     function estimateText(minutes, block) {
@@ -792,10 +793,20 @@ ApplicationWindow {
         Material.roundedScale: theme.radius
         background: Rectangle { color: theme.background; border.color: win.lineColor; radius: theme.radius }
         property var pending: ({})
+        property int deletedSlot: 0
 
         function confirm(item) {
             pending = item
+            deletedSlot = 0
             open()
+        }
+
+        onClosed: {
+            if (deletedSlot > 0) {
+                const index = deletedSlot - 1
+                if (!win.focusTask(index, 1) && !win.focusTask(index, -1))
+                    taskInput.forceActiveFocus()
+            }
         }
 
         contentItem: ColumnLayout {
@@ -821,7 +832,8 @@ ApplicationWindow {
                     objectName: "confirmDeletion"
                     text: qsTr("Delete")
                     onClicked: {
-                        backend.removeItem(deletion.pending.id)
+                        if (backend.removeItem(deletion.pending.id))
+                            deletion.deletedSlot = deletion.pending.slot
                         deletion.close()
                     }
                 }

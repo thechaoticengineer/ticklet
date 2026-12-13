@@ -787,6 +787,19 @@ private slots:
         QTRY_VERIFY(!deletion->property("visible").toBool());
         QCOMPARE(backend.tasks().first().toMap().value("id").toString(), firstId);
 
+        first->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_Delete);
+        QTRY_VERIFY(deletion->property("opened").toBool());
+        click(window, confirm);
+        QTRY_VERIFY(!deletion->property("visible").toBool());
+        QVERIFY(backend.tasks().first().toMap().isEmpty());
+        auto *second = item(window->contentItem(), "taskCheck2");
+        auto *third = item(window->contentItem(), "taskCheck3");
+        QVERIFY(second && third);
+        QTRY_VERIFY(second->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Down);
+        QVERIFY(third->hasActiveFocus());
+
         Backend competing(dir.filePath("tasks.json"));
         QVERIFY(competing.saveEntry({}, "Competing entry", backend.selectedDate(), "12:00"));
         const auto buttonFitsDialog = [](QQuickItem *button, QObject *dialog) {
