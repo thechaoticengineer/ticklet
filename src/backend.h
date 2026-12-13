@@ -47,7 +47,7 @@ public:
     Q_INVOKABLE bool moveTask(const QString &id, int slot);
     Q_INVOKABLE bool saveEntry(const QString &id, const QString &title, const QString &date, const QString &time);
     Q_INVOKABLE bool removeItem(const QString &id);
-    Q_INVOKABLE bool saveTemplate(const QString &id, const QString &name);
+    Q_INVOKABLE bool saveTemplate(const QString &id, const QString &name, const QList<int> &weekdays);
     Q_INVOKABLE bool loadTemplate(const QString &id, bool replace);
     Q_INVOKABLE bool startCustomDay(bool replace);
     Q_INVOKABLE bool setSettings(int blockMinutes, int dailyTaskLimit, int topPriorityCount);
@@ -87,6 +87,7 @@ private:
     struct WorkTemplate {
         QString id;
         QString name;
+        QList<int> weekdays;
         QList<TemplateTask> tasks;
     };
 
@@ -102,6 +103,7 @@ private:
     int freeSlot(const QList<Item> &items, QDate day) const;
     bool hasWorkTasks() const;
     bool saveDayFromTemplate(const QList<TemplateTask> &tasks, bool replace);
+    bool applyWeeklyTemplate();
     static bool readTemplates(const QJsonValue &value, QList<WorkTemplate> &templates);
     static QVariantMap viewOf(const Item &item);
     void load();

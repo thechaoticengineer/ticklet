@@ -39,6 +39,7 @@ Backend::Backend(const QString &dataPath, QObject *parent)
                  ? QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/tasks.json"
                  : dataPath) {
     load();
+    applyWeeklyTemplate();
 }
 
 QString Backend::selectedDate() const {
@@ -79,8 +80,12 @@ QVariantList Backend::schedule() const {
 
 QVariantList Backend::workTemplates() const {
     QVariantList result;
-    for (const WorkTemplate &workTemplate : m_state.templates)
-        result.append(QVariantMap{{"id", workTemplate.id}, {"name", workTemplate.name}});
+    for (const WorkTemplate &workTemplate : m_state.templates) {
+        QVariantList weekdays;
+        for (int day : workTemplate.weekdays)
+            weekdays.append(day);
+        result.append(QVariantMap{{"id", workTemplate.id}, {"name", workTemplate.name}, {"weekdays", weekdays}});
+    }
     return result;
 }
 
@@ -89,10 +94,10 @@ bool Backend::selectDate(const QString &date) {
     if (!day.isValid())
         return fail(tr("Enter a date in YYYY-MM-DD format."));
     clearInputError();
-    if (m_day != day) {
-        m_day = day;
+    const bool changed = m_day != day;
+    m_day = day;
+    if (!applyWeeklyTemplate() && changed)
         emit dayChanged();
-    }
     return true;
 }
 
@@ -211,7 +216,7 @@ bool Backend::removeItem(const QString &id) {
     return save(std::move(items));
 }
 
-bool Backend::saveTemplate(const QString &id, const QString &name) {
+bool Backend::saveTemplate(const QString &id, const QString &name, const QList<int> &weekdays) {
     const QString title = name.trimmed();
     if (title.isEmpty())
         return fail(tr("Enter a template name."));
@@ -221,7 +226,14 @@ bool Backend::saveTemplate(const QString &id, const QString &name) {
         }))
         return fail(tr("A template with this name already exists."));
 
+    QList<int> days = weekdays;
+    std::sort(days.begin(), days.end());
+    days.erase(std::unique(days.begin(), days.end()), days.end());
+    if (!days.isEmpty() && (days.first() < 1 || days.last() > 7))
+        return fail(tr("Choose valid weekdays."));
+
     State next = m_state;
+    QString templateId = id;
     if (id.isEmpty()) {
         QList<Item> work;
         for (const Item &item : m_state.items)
@@ -234,14 +246,20 @@ bool Backend::saveTemplate(const QString &id, const QString &name) {
         QList<TemplateTask> tasks;
         for (const Item &item : work)
             tasks.append({item.title, item.minutes});
-        next.templates.append({newId(), title, std::move(tasks)});
+        templateId = newId();
+        next.templates.append({templateId, title, days, std::move(tasks)});
     } else {
         auto current = std::find_if(next.templates.begin(), next.templates.end(), withId(id));
         if (current == next.templates.end())
             return fail(tr("Choose a saved template."));
         current->name = title;
+        current->weekdays = days;
     }
 
+    // A weekday follows one template. Saving a new assignment moves that weekday.
+    for (WorkTemplate &workTemplate : next.templates)
+        if (workTemplate.id != templateId)
+            workTemplate.weekdays.removeIf([&](int day) { return days.contains(day); });
     return save(std::move(next), true);
 }
 
@@ -279,6 +297,17 @@ bool Backend::startCustomDay(bool replace) {
     return saveDayFromTemplate({}, replace);
 }
 
+bool Backend::applyWeeklyTemplate() {
+    if (m_loadFailed || m_state.preparedDays.contains(m_day))
+        return false;
+    const auto workTemplate = std::find_if(m_state.templates.cbegin(), m_state.templates.cend(),
+                                          [this](const WorkTemplate &candidate) {
+        return candidate.weekdays.contains(m_day.dayOfWeek());
+    });
+    return workTemplate != m_state.templates.cend() && workTemplate->tasks.size() <= dailyTaskLimit()
+        && saveDayFromTemplate(workTemplate->tasks, false);
+}
+
 bool Backend::setSettings(int blockMinutes, int dailyTaskLimit, int topPriorityCount) {
     if (blockMinutes < 1 || blockMinutes > 1440)
         return fail(tr("Enter a block length between 1 and 1440 minutes."));
@@ -306,17 +335,25 @@ bool Backend::readTemplates(const QJsonValue &value, QList<WorkTemplate> &templa
 
     QSet<QString> ids;
     QSet<QString> names;
+    QSet<int> assignedDays;
     for (const QJsonValue &entry : value.toArray()) {
         const auto row = entry.toObject();
         const auto tasks = row.value("tasks").toArray();
-        WorkTemplate workTemplate{row.value("id").toString(), row.value("name").toString().trimmed(), {}};
+        WorkTemplate workTemplate{row.value("id").toString(), row.value("name").toString().trimmed(), {}, {}};
         const QString name = workTemplate.name.toCaseFolded();
         if (workTemplate.id.isEmpty() || ids.contains(workTemplate.id) || name.isEmpty() || names.contains(name)
-            || tasks.isEmpty() || tasks.size() > maxTaskLimit)
+            || tasks.isEmpty() || tasks.size() > maxTaskLimit || !row.value("weekdays").isArray())
             return false;
         ids.insert(workTemplate.id);
         names.insert(name);
 
+        for (const QJsonValue &weekday : row.value("weekdays").toArray()) {
+            const int day = weekday.toInt(-1);
+            if (day < 1 || day > 7 || assignedDays.contains(day))
+                return false;
+            assignedDays.insert(day);
+            workTemplate.weekdays.append(day);
+        }
         for (const QJsonValue &taskValue : tasks) {
             const auto task = taskValue.toObject();
             const QString title = task.value("title").toString().trimmed();
@@ -442,11 +479,14 @@ bool Backend::save(State next, bool templatesUpdated) {
     }
     QJsonArray templates;
     for (const WorkTemplate &workTemplate : next.templates) {
+        QJsonArray weekdays;
+        for (int day : workTemplate.weekdays)
+            weekdays.append(day);
         QJsonArray tasks;
         for (const TemplateTask &task : workTemplate.tasks)
             tasks.append(QJsonObject{{"title", task.title}, {"minutes", task.minutes}});
         templates.append(QJsonObject{{"id", workTemplate.id}, {"name", workTemplate.name},
-                                     {"weekdays", QJsonArray{}}, {"tasks", tasks}});
+                                     {"weekdays", weekdays}, {"tasks", tasks}});
     }
     auto dates = next.preparedDays.values();
     std::sort(dates.begin(), dates.end());

@@ -230,6 +230,94 @@ private slots:
         QVERIFY(backend.schedule().isEmpty());
     }
 
+    void weeklyTemplatesCopyWorkAndReassignSelectedWeekdays() {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("tasks.json");
+        Backend backend(path);
+        QVERIFY(backend.selectDate("2027-01-03"));
+        QVERIFY(backend.addTask("Writing"));
+        QVERIFY(backend.addTask("Reading"));
+        const QString writing = backend.tasks().first().toMap().value("id").toString();
+        QVERIFY(backend.editTask(writing, "Writing", "2027-01-03", 90));
+        QVERIFY(backend.toggleTask(writing));
+        QVERIFY(backend.moveTask(writing, 3));
+        QVERIFY(backend.saveEntry({}, "Source appointment", "2027-01-03", "10:00"));
+        QVERIFY(backend.saveEntry({}, "Monday appointment", "2027-01-04", "11:00"));
+        QVERIFY(backend.saveTemplate({}, "Deep work", {1, 5}));
+        const QString deepWork = backend.workTemplates().first().toMap().value("id").toString();
+
+        QVERIFY(backend.selectDate("2027-01-04"));
+        QCOMPARE(backend.tasks().first().toMap().value("title").toString(), "Reading");
+        const auto copiedWriting = backend.tasks().at(1).toMap();
+        QCOMPARE(copiedWriting.value("title").toString(), "Writing");
+        QCOMPARE(copiedWriting.value("minutes").toInt(), 90);
+        QVERIFY(!copiedWriting.value("done").toBool());
+        QVERIFY(copiedWriting.value("id").toString() != writing);
+        QCOMPARE(backend.schedule().size(), 1);
+        QCOMPARE(backend.schedule().first().toMap().value("title").toString(), "Monday appointment");
+
+        QVERIFY(backend.selectDate("2027-01-05"));
+        QVERIFY(backend.tasks().first().toMap().isEmpty());
+        QVERIFY(backend.addTask("Planning"));
+        QVERIFY(backend.saveTemplate({}, "Plan the week", {1}));
+        QCOMPARE(backend.workTemplates().first().toMap().value("id").toString(), deepWork);
+        QCOMPARE(backend.workTemplates().first().toMap().value("weekdays").toList(), QVariantList({5}));
+        QCOMPARE(backend.workTemplates().last().toMap().value("weekdays").toList(), QVariantList({1}));
+
+        Backend reopened(path);
+        QVERIFY(reopened.selectDate("2027-01-04"));
+        QCOMPARE(reopened.tasks().at(1).toMap(), copiedWriting);
+        QVERIFY(reopened.selectDate("2027-01-11"));
+        QCOMPARE(reopened.tasks().first().toMap().value("title").toString(), "Planning");
+        QVERIFY(reopened.selectDate("2027-01-15"));
+        QCOMPARE(reopened.tasks().first().toMap().value("title").toString(), "Reading");
+    }
+
+    void templatesRespectLimitsAndPreparedDates() {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("tasks.json");
+        Backend backend(path);
+        QVERIFY(backend.selectDate("2027-01-04"));
+        QVERIFY(backend.addTask("Already booked"));
+        QVERIFY(backend.selectDate("2027-01-03"));
+        QVERIFY(backend.addTask("First"));
+        QVERIFY(backend.addTask("Second"));
+        QVERIFY(backend.saveTemplate({}, "Monday", {1}));
+        const QString id = backend.workTemplates().first().toMap().value("id").toString();
+
+        QVERIFY(backend.setSettings(50, 1, 1));
+        QVERIFY(backend.selectDate("2027-01-11"));
+        QVERIFY(backend.tasks().first().toMap().isEmpty());
+        QVERIFY(!backend.loadTemplate(id, false));
+        QVERIFY(backend.tasks().first().toMap().isEmpty());
+        QVERIFY(backend.setSettings(50, 2, 1));
+        QVERIFY(backend.selectDate("2027-01-11"));
+        QCOMPARE(backend.tasks().first().toMap().value("title").toString(), "First");
+        QVERIFY(backend.removeItem(backend.tasks().at(1).toMap().value("id").toString()));
+        QVERIFY(backend.removeItem(backend.tasks().first().toMap().value("id").toString()));
+
+        QVERIFY(backend.selectDate("2027-01-04"));
+        QCOMPARE(backend.tasks().first().toMap().value("title").toString(), "Already booked");
+        QVERIFY(!backend.loadTemplate(id, false));
+        QVERIFY(!backend.startCustomDay(false));
+        QCOMPARE(backend.tasks().first().toMap().value("title").toString(), "Already booked");
+        QVERIFY(backend.saveEntry({}, "Appointment", "2027-01-04", "12:30"));
+        QVERIFY(backend.loadTemplate(id, true));
+        QCOMPARE(backend.tasks().at(1).toMap().value("title").toString(), "Second");
+        QCOMPARE(backend.schedule().size(), 1);
+        QVERIFY(backend.startCustomDay(true));
+
+        Backend reopened(path);
+        QVERIFY(reopened.selectDate("2027-01-04"));
+        QVERIFY(reopened.tasks().first().toMap().isEmpty());
+        QCOMPARE(reopened.schedule().size(), 1);
+        QVERIFY(reopened.selectDate("2027-01-11"));
+        QVERIFY(reopened.tasks().first().toMap().isEmpty());
+        QVERIFY(reopened.selectDate("2027-01-12"));
+        QVERIFY(reopened.loadTemplate(id, false));
+        QCOMPARE(reopened.tasks().first().toMap().value("title").toString(), "First");
+    }
+
     void preservesNumberedTasksWhenLoweringDailyLimits() {
         QTemporaryDir dir;
         const QString path = dir.filePath("tasks.json");
@@ -283,48 +371,6 @@ private slots:
         const Backend withoutPriorities(path);
         QCOMPARE(withoutPriorities.dailyTaskLimit(), 2);
         QCOMPARE(withoutPriorities.topPriorityCount(), 0);
-    }
-
-    void templatesCopyWorkAndRespectTheDailyLimit() {
-        QTemporaryDir dir;
-        const QString path = dir.filePath("tasks.json");
-        Backend backend(path);
-        QVERIFY(backend.selectDate("2027-01-03"));
-        QVERIFY(backend.addTask("Writing"));
-        QVERIFY(backend.addTask("Reading"));
-        const QString writing = backend.tasks().first().toMap().value("id").toString();
-        QVERIFY(backend.editTask(writing, "Writing", "2027-01-03", 90));
-        QVERIFY(backend.toggleTask(writing));
-        QVERIFY(backend.moveTask(writing, 3));
-        QVERIFY(backend.saveEntry({}, "Source appointment", "2027-01-03", "10:00"));
-        QVERIFY(backend.saveTemplate({}, "Deep work"));
-        const QString id = backend.workTemplates().first().toMap().value("id").toString();
-
-        QVERIFY(backend.selectDate("2027-01-04"));
-        QVERIFY(backend.addTask("Already booked"));
-        QVERIFY(backend.saveEntry({}, "Target appointment", "2027-01-04", "11:00"));
-        QVERIFY(backend.setSettings(50, 1, 1));
-        QVERIFY(!backend.loadTemplate(id, true));
-        QCOMPARE(backend.tasks().first().toMap().value("title").toString(), "Already booked");
-        QVERIFY(backend.setSettings(50, 2, 1));
-        QVERIFY(!backend.loadTemplate(id, false));
-        QVERIFY(backend.loadTemplate(id, true));
-        QCOMPARE(backend.tasks().first().toMap().value("title").toString(), "Reading");
-        const auto copiedWriting = backend.tasks().at(1).toMap();
-        QCOMPARE(copiedWriting.value("title").toString(), "Writing");
-        QCOMPARE(copiedWriting.value("minutes").toInt(), 90);
-        QVERIFY(!copiedWriting.value("done").toBool());
-        QVERIFY(copiedWriting.value("id").toString() != writing);
-        QCOMPARE(backend.schedule().size(), 1);
-        QCOMPARE(backend.schedule().first().toMap().value("title").toString(), "Target appointment");
-        QVERIFY(!backend.startCustomDay(false));
-        QVERIFY(backend.startCustomDay(true));
-
-        Backend reopened(path);
-        QVERIFY(reopened.selectDate("2027-01-04"));
-        QCOMPARE(reopened.workTemplates().first().toMap().value("name").toString(), "Deep work");
-        QVERIFY(reopened.tasks().first().toMap().isEmpty());
-        QCOMPARE(reopened.schedule().size(), 1);
     }
 
     void protectsUnreadableAndNewerData() {
@@ -605,7 +651,7 @@ private slots:
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
     }
 
-    void managesTemplatesAndDayOverridesInTheWindow() {
+    void managesTemplateAssignmentsAndDayOverridesInTheWindow() {
         QTemporaryDir dir;
         Translator translator(dir.path() + "/language");
         QCoreApplication::installTranslator(&translator);
@@ -639,14 +685,37 @@ private slots:
         click(window, openTemplates);
         QTRY_VERIFY(dialog->property("opened").toBool());
         auto *name = item(window->contentItem(), "templateName");
+        auto *monday = item(window->contentItem(), "templateWeekday1");
+        auto *friday = item(window->contentItem(), "templateWeekday5");
         auto *save = item(window->contentItem(), "saveTemplate");
-        QVERIFY(name && save);
+        QVERIFY(name && monday && friday && save);
         name->setProperty("text", "Writing day");
+        click(window, monday);
+        click(window, friday);
         click(window, save);
         QTRY_VERIFY(!dialog->property("visible").toBool());
-        QCOMPARE(backend.workTemplates().first().toMap().value("name").toString(), "Writing day");
+        QCOMPARE(backend.workTemplates().first().toMap().value("weekdays").toList(), QVariantList({1, 5}));
 
         QVERIFY(backend.addTask("Reading"));
+        click(window, openTemplates);
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        auto *picker = item(window->contentItem(), "templatePicker");
+        QVERIFY(picker);
+        click(window, picker);
+        QTest::keyClick(window, Qt::Key_Home);
+        QTest::keyClick(window, Qt::Key_Return);
+        QTRY_COMPARE(picker->property("currentIndex").toInt(), 0);
+        name->setProperty("text", "Writing and reading");
+        auto *assignment = item(window->contentItem(), "templateAssignment1");
+        QVERIFY(assignment);
+        QCOMPARE(assignment->property("text").toString(), "Assigned to Writing day");
+        click(window, monday);
+        QCOMPARE(assignment->property("text").toString(), "Replaces Writing day");
+        click(window, save);
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QCOMPARE(backend.workTemplates().first().toMap().value("weekdays").toList(), QVariantList({5}));
+        QCOMPARE(backend.workTemplates().last().toMap().value("weekdays").toList(), QVariantList({1}));
+
         click(window, openTemplates);
         QTRY_VERIFY(dialog->property("opened").toBool());
         auto *useTemplate = item(window->contentItem(), "loadTemplate");

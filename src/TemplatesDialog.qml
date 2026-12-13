@@ -8,8 +8,9 @@ Dialog {
     objectName: "templates"
 
     required property bool rightToLeft
-    readonly property var choices: [{ id: "", name: qsTr("New from this day") }].concat(backend.workTemplates)
+    readonly property var choices: [{ id: "", name: qsTr("New from this day"), weekdays: [] }].concat(backend.workTemplates)
     readonly property var selected: choices[picker.currentIndex] || choices[0]
+    property var days: []
     property string problem: ""
 
     anchors.centerIn: Overlay.overlay
@@ -25,11 +26,21 @@ Dialog {
 
     function showDraft() {
         nameField.text = selected.id ? selected.name : ""
+        days = Array.from(selected.weekdays)
         problem = ""
     }
 
+    function toggleDay(day) {
+        days = days.includes(day) ? days.filter(value => value !== day) : days.concat(day)
+    }
+
+    function otherAssignment(day) {
+        const owner = backend.workTemplates.find(item => item.id !== selected.id && item.weekdays.includes(day))
+        return owner ? owner.name : ""
+    }
+
     function save() {
-        if (backend.saveTemplate(selected.id, nameField.text))
+        if (backend.saveTemplate(selected.id, nameField.text, days))
             close()
         else
             problem = backend.error
@@ -81,6 +92,71 @@ Dialog {
             placeholderText: qsTr("Template name")
             selectByMouse: true
             onAccepted: if (text.trim().length) dialog.save()
+        }
+
+        Label {
+            Layout.fillWidth: true
+            text: qsTr("Repeat on")
+            font.weight: Font.DemiBold
+        }
+
+        GridLayout {
+            Layout.fillWidth: true
+            columns: 4
+            uniformCellWidths: true
+            columnSpacing: 8
+            rowSpacing: 6
+
+            Repeater {
+                model: [
+                    qsTr("Monday"), qsTr("Tuesday"), qsTr("Wednesday"), qsTr("Thursday"),
+                    qsTr("Friday"), qsTr("Saturday"), qsTr("Sunday")
+                ]
+
+                delegate: ColumnLayout {
+                    id: weekday
+                    required property int index
+                    required property string modelData
+                    readonly property int day: index + 1
+                    readonly property string owner: dialog.otherAssignment(day)
+
+                    Layout.fillWidth: true
+                    Layout.minimumWidth: 0
+                    Layout.alignment: Qt.AlignTop
+                    spacing: 0
+
+                    CheckBox {
+                        id: choice
+                        objectName: "templateWeekday" + weekday.day
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        text: weekday.modelData
+                        checked: dialog.days.includes(weekday.day)
+                        Accessible.description: assignment.text
+                        ToolTip.visible: hovered && assignment.visible && assignment.truncated
+                        ToolTip.text: assignment.text
+                        nextCheckState: function() {
+                            dialog.toggleDay(weekday.day)
+                            return choice.checkState
+                        }
+                    }
+
+                    Label {
+                        id: assignment
+                        objectName: "templateAssignment" + weekday.day
+                        Layout.fillWidth: true
+                        Layout.minimumWidth: 0
+                        visible: weekday.owner.length > 0
+                        text: !visible ? "" : choice.checked
+                            ? qsTr("Replaces %1").arg(weekday.owner)
+                            : qsTr("Assigned to %1").arg(weekday.owner)
+                        textFormat: Text.PlainText
+                        elide: Text.ElideRight
+                        font.pixelSize: 12
+                        color: choice.checked ? theme.accent : theme.foreground
+                    }
+                }
+            }
         }
 
         Label {
