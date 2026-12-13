@@ -77,6 +77,7 @@ Dialog {
     }
 
     function save() {
+        problem = ""
         const tasks = []
         for (let i = 0; i < draft.count; ++i) {
             const row = taskRows.itemAt(i)
@@ -94,7 +95,22 @@ Dialog {
             const minutes = input.text.length ? Number.fromLocaleString(Qt.locale(), input.text) : 0
             tasks.push({title: row.titleInput.text, minutes: minutes})
         }
-        if (backend.saveTemplate(templateId, nameField.text, days, tasks)) {
+        const dates = backend.templateOverrideDates(templateId, nameField.text, days, tasks)
+        if (!dates) {
+            problem = backend.error
+            return
+        }
+        if (dates.length > 0) {
+            confirmation.dates = dates
+            confirmation.tasks = tasks
+            confirmation.open()
+        } else {
+            persist(tasks, false)
+        }
+    }
+
+    function persist(tasks, replaceFuture) {
+        if (backend.saveTemplate(templateId, nameField.text, days, tasks, replaceFuture)) {
             close()
             saved()
         } else {
@@ -342,10 +358,99 @@ Dialog {
             Layout.alignment: Qt.AlignRight
             Button { text: qsTr("Cancel"); onClicked: dialog.close() }
             Button {
+                id: saveButton
                 objectName: "saveTemplate"
                 text: qsTr("Save template")
                 enabled: nameField.text.trim().length > 0 && draft.count > 0
                 onClicked: dialog.save()
+            }
+        }
+    }
+
+    Dialog {
+        id: confirmation
+        objectName: "confirmFutureTemplate"
+        parent: dialog.parent
+        anchors.centerIn: Overlay.overlay
+        modal: true
+        focus: true
+        width: Math.min(parent.width - 24, Math.max(490, choices.implicitWidth + leftPadding + rightPadding))
+        title: qsTr("Replace future work tasks?")
+        Material.roundedScale: theme.radius
+        background: Rectangle {
+            color: theme.background
+            border.color: Qt.alpha(theme.foreground, 0.16)
+            radius: theme.radius
+        }
+
+        property var dates: []
+        property var tasks: []
+        readonly property bool fitsDailyLimit: tasks.length <= backend.dailyTaskLimit
+
+        function submit(replaceFuture) {
+            close()
+            dialog.persist(tasks, replaceFuture)
+        }
+
+        onOpened: cancelOverride.forceActiveFocus()
+        onClosed: if (dialog.opened) saveButton.forceActiveFocus()
+
+        contentItem: ColumnLayout {
+            LayoutMirroring.enabled: dialog.rightToLeft
+            LayoutMirroring.childrenInherit: true
+
+            Label {
+                Layout.fillWidth: true
+                text: qsTr("These future dates already have work tasks.")
+                wrapMode: Text.Wrap
+            }
+
+            ScrollView {
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(dateList.implicitHeight, 145)
+                clip: true
+                ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+                ScrollBar.vertical.policy: dateList.implicitHeight > availableHeight + 1
+                    ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                contentWidth: availableWidth
+
+                Label {
+                    id: dateList
+                    objectName: "futureOverrideDates"
+                    text: confirmation.dates.join("\n")
+                    textFormat: Text.PlainText
+                }
+            }
+
+            Label {
+                Layout.fillWidth: true
+                visible: !confirmation.fitsDailyLimit
+                text: qsTr("This template has %1 work tasks. The daily limit is %2.")
+                    .arg(confirmation.tasks.length).arg(backend.dailyTaskLimit)
+                wrapMode: Text.Wrap
+                color: theme.colors.red || theme.foreground
+            }
+
+            RowLayout {
+                id: choices
+                Layout.alignment: Qt.AlignRight
+                Button {
+                    id: cancelOverride
+                    objectName: "cancelFutureOverride"
+                    text: qsTr("Cancel")
+                    onClicked: confirmation.close()
+                }
+                Button {
+                    objectName: "keepFutureWork"
+                    text: qsTr("Just add on empty days")
+                    onClicked: confirmation.submit(false)
+                }
+                Button {
+                    objectName: "overrideFutureWork"
+                    text: qsTr("Override")
+                    enabled: confirmation.fitsDailyLimit
+                    onClicked: confirmation.submit(true)
+                }
             }
         }
     }

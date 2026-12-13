@@ -995,6 +995,111 @@ private slots:
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
     }
 
+    void confirmsBeforeReplacingFutureWorkInTheWindow() {
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        QCoreApplication::installTranslator(&translator);
+        Theme theme(dir.path());
+        Backend backend(dir.filePath("tasks.json"));
+        const QDate today = QDate::currentDate();
+        const QString firstDate = today.addDays(7).toString(Qt::ISODate);
+        const QString secondDate = today.addDays(14).toString(Qt::ISODate);
+        const QVariantMap currentTask{{"title", "Current work"}, {"minutes", 0}};
+        QVERIFY(backend.saveTemplate({}, "Original", {today.dayOfWeek()}, {currentTask}));
+        QVERIFY(backend.selectDate(firstDate));
+        backend.showToday();
+
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const auto &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        window->resize(790, 500);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+
+        auto *openTemplates = item(window->contentItem(), "templatesButton");
+        auto *manager = window->findChild<QObject *>("templates");
+        auto *editor = window->findChild<QObject *>("templateEditor");
+        auto *confirmation = window->findChild<QObject *>("confirmFutureTemplate");
+        QVERIFY(openTemplates && manager && editor && confirmation);
+        click(window, openTemplates);
+        QTRY_VERIFY(manager->property("opened").toBool());
+        auto *newTemplate = item(window->contentItem(), "newTemplate");
+        QVERIFY(newTemplate);
+        click(window, newTemplate);
+        QTRY_VERIFY(editor->property("opened").toBool());
+
+        auto *name = item(window->contentItem(), "templateName");
+        auto *copy = item(window->contentItem(), "copyTemplateTasks");
+        auto *save = item(window->contentItem(), "saveTemplate");
+        auto *weekday = item(window->contentItem(), QString("templateWeekday%1").arg(today.dayOfWeek()));
+        QVERIFY(name && copy && save && weekday);
+        name->setProperty("text", "Updated");
+        click(window, copy);
+        auto *title = item(window->contentItem(), "templateTaskTitle0");
+        QVERIFY(title);
+        title->setProperty("text", "Updated work");
+        weekday->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_Space);
+
+        click(window, save);
+        QTRY_VERIFY(confirmation->property("opened").toBool());
+        auto *dates = item(window->contentItem(), "futureOverrideDates");
+        auto *cancel = item(window->contentItem(), "cancelFutureOverride");
+        auto *keep = item(window->contentItem(), "keepFutureWork");
+        auto *replace = item(window->contentItem(), "overrideFutureWork");
+        QVERIFY(dates && cancel && keep && replace);
+        QCOMPARE(dates->property("text").toString(), firstDate);
+        QTRY_VERIFY(cancel->hasActiveFocus());
+        click(window, cancel);
+        QTRY_VERIFY(!confirmation->property("visible").toBool());
+        QTRY_VERIFY(save->hasActiveFocus());
+        QCOMPARE(backend.workTemplates().size(), 1);
+        QCOMPARE(title->property("text").toString(), "Updated work");
+
+        click(window, save);
+        QTRY_VERIFY(confirmation->property("opened").toBool());
+        click(window, keep);
+        QTRY_VERIFY(!manager->property("visible").toBool());
+        QVERIFY(backend.selectDate(firstDate));
+        QCOMPARE(backend.templateTasksFromSelectedDate(), QVariantList({currentTask}));
+        QVERIFY(backend.selectDate(secondDate));
+        QCOMPARE(backend.tasks().first().toMap().value("title").toString(), "Updated work");
+
+        click(window, openTemplates);
+        QTRY_VERIFY(manager->property("opened").toBool());
+        auto *picker = item(window->contentItem(), "templatePicker");
+        auto *edit = item(window->contentItem(), "editTemplate");
+        QVERIFY(picker && edit);
+        picker->setProperty("currentIndex", 1);
+        click(window, edit);
+        QTRY_VERIFY(editor->property("opened").toBool());
+        title = item(window->contentItem(), "templateTaskTitle0");
+        QVERIFY(title);
+        title->setProperty("text", "Revised work");
+        click(window, save);
+        QTRY_VERIFY(confirmation->property("opened").toBool());
+        QCOMPARE(dates->property("text").toString(), firstDate + "\n" + secondDate);
+        click(window, replace);
+        QTRY_VERIFY(!manager->property("visible").toBool());
+        QCOMPARE(backend.tasks().first().toMap().value("title").toString(), "Revised work");
+        QVERIFY(backend.selectDate(firstDate));
+        QCOMPARE(backend.tasks().first().toMap().value("title").toString(), "Revised work");
+        backend.showToday();
+        QCOMPARE(backend.templateTasksFromSelectedDate(), QVariantList({currentTask}));
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+    }
+
     void windowLoadsAndAnswersTheKeyboard() {
         // A temp language and theme, so the test never depends on the desktop's.
         QTemporaryDir dir;
