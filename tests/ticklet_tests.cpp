@@ -1053,7 +1053,8 @@ private slots:
         weekday->forceActiveFocus();
         QTest::keyClick(window, Qt::Key_Space);
 
-        click(window, save);
+        name->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_Return);
         QTRY_VERIFY(confirmation->property("opened").toBool());
         auto *dates = item(window->contentItem(), "futureOverrideDates");
         auto *cancel = item(window->contentItem(), "cancelFutureOverride");
@@ -1076,6 +1077,13 @@ private slots:
         QCOMPARE(backend.templateTasksFromSelectedDate(), QVariantList({currentTask}));
         QVERIFY(backend.selectDate(secondDate));
         QCOMPARE(backend.tasks().first().toMap().value("title").toString(), "Updated work");
+        QStringList affectedDates{firstDate, secondDate};
+        for (int week = 3; week <= 12; ++week) {
+            const QString day = today.addDays(7 * week).toString(Qt::ISODate);
+            QVERIFY(backend.selectDate(day));
+            affectedDates.append(day);
+        }
+        QVERIFY(backend.selectDate(secondDate));
 
         click(window, openTemplates);
         QTRY_VERIFY(manager->property("opened").toBool());
@@ -1090,7 +1098,24 @@ private slots:
         title->setProperty("text", "Revised work");
         click(window, save);
         QTRY_VERIFY(confirmation->property("opened").toBool());
-        QCOMPARE(dates->property("text").toString(), firstDate + "\n" + secondDate);
+        QCOMPARE(dates->property("text").toString(), affectedDates.join('\n'));
+
+        auto *dateScroll = item(window->contentItem(), "futureOverrideDateList");
+        QVERIFY(dateScroll);
+        auto *viewport = dateScroll->property("contentItem").value<QQuickItem *>();
+        QVERIFY(viewport);
+        QTRY_VERIFY(cancel->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Backtab, Qt::ShiftModifier);
+        QTRY_VERIFY(dateScroll->hasActiveFocus());
+        const qreal top = viewport->property("contentY").toReal();
+        QTest::keyClick(window, Qt::Key_Down);
+        QTRY_VERIFY(viewport->property("contentY").toReal() > top);
+        QTest::keyClick(window, Qt::Key_PageDown);
+        QTRY_VERIFY(dates->mapToItem(dateScroll, QPointF(0, dates->height())).y() <= dateScroll->height() + 1);
+        QTest::keyClick(window, Qt::Key_PageUp);
+        QTRY_COMPARE(viewport->property("contentY").toReal(), top);
+        QTest::keyClick(window, Qt::Key_Tab);
+        QTRY_VERIFY(cancel->hasActiveFocus());
         click(window, replace);
         QTRY_VERIFY(!manager->property("visible").toBool());
         QCOMPARE(backend.tasks().first().toMap().value("title").toString(), "Revised work");

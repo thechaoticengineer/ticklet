@@ -203,6 +203,7 @@ Dialog {
                     Layout.topMargin: 8
                     placeholderText: qsTr("Template name")
                     selectByMouse: true
+                    onAccepted: if (saveButton.enabled) dialog.save()
                     onActiveFocusChanged: form.reveal(nameField, nameField)
                 }
 
@@ -439,7 +440,10 @@ Dialog {
             dialog.persist(tasks, replaceFuture)
         }
 
-        onOpened: cancelOverride.forceActiveFocus()
+        onOpened: {
+            dateScroll.scrollBy(-dateScroll.contentHeight)
+            cancelOverride.forceActiveFocus()
+        }
         onClosed: if (dialog.opened) saveButton.forceActiveFocus()
 
         contentItem: ColumnLayout {
@@ -453,19 +457,50 @@ Dialog {
             }
 
             ScrollView {
+                id: dateScroll
+                objectName: "futureOverrideDateList"
+                readonly property bool canScroll: dateList.implicitHeight > availableHeight + 1
                 Layout.fillWidth: true
                 Layout.preferredHeight: Math.min(dateList.implicitHeight, 145)
                 clip: true
+                focusPolicy: canScroll ? Qt.TabFocus : Qt.NoFocus
+                Accessible.name: qsTr("Future dates")
                 ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-                ScrollBar.vertical.policy: dateList.implicitHeight > availableHeight + 1
-                    ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
+                ScrollBar.vertical.policy: canScroll ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff
                 contentWidth: availableWidth
+                Keys.onUpPressed: scrollBy(-24)
+                Keys.onDownPressed: scrollBy(24)
+                Keys.onPressed: function(event) {
+                    if (event.key === Qt.Key_PageUp)
+                        scrollBy(-availableHeight)
+                    else if (event.key === Qt.Key_PageDown)
+                        scrollBy(availableHeight)
+                    else
+                        return
+                    event.accepted = true
+                }
+
+                function scrollBy(distance) {
+                    const viewport = contentItem as Flickable
+                    const start = viewport.originY
+                    const end = start + Math.max(0, viewport.contentHeight - viewport.height)
+                    viewport.cancelFlick()
+                    viewport.contentY = Math.max(start, Math.min(end, viewport.contentY + distance))
+                }
+
+                background: Rectangle {
+                    color: "transparent"
+                    border.color: theme.accent
+                    border.width: dateScroll.activeFocus ? 1 : 0
+                }
 
                 Label {
                     id: dateList
                     objectName: "futureOverrideDates"
                     text: confirmation.dates.join("\n")
                     textFormat: Text.PlainText
+                    leftPadding: 4
+                    rightPadding: 4
                 }
             }
 
