@@ -711,6 +711,17 @@ private slots:
         QTest::keyClick(window, Qt::Key_Backtab, Qt::ShiftModifier);
         QVERIFY(lastTimer->hasActiveFocus());
         QTRY_VERIFY(lastSlot->mapToItem(scroll, QPointF(0, lastSlot->height())).y() <= scroll->height());
+        QTest::keyClick(window, Qt::Key_F2);
+        QTRY_VERIFY(editor->property("opened").toBool());
+        QCOMPARE(taskTitle->property("text").toString(), "Task 7");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!editor->property("visible").toBool());
+        lastActions->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_Delete);
+        QTRY_VERIFY(deletion->property("opened").toBool());
+        verifyLiteralTitle("deleteTitle", "Task 7");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!deletion->property("visible").toBool());
 
         for (int i = 0; i < 12; ++i)
             QVERIFY(backend.saveEntry({}, QString("Entry %1").arg(i), backend.selectedDate(),

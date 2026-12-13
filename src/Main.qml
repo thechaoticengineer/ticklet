@@ -241,6 +241,7 @@ ApplicationWindow {
                                 readonly property var task: backend.tasks[index]
                                 readonly property bool occupied: !!task.id
                                 readonly property bool topPriority: index < 3
+                                readonly property bool focused: check.activeFocus || taskTimer.activeFocus || taskActions.activeFocus
 
                                 Layout.fillWidth: true
                                 spacing: 4
@@ -328,6 +329,7 @@ ApplicationWindow {
                                         }
 
                                             ToolButton {
+                                                id: taskTimer
                                                 objectName: "taskTimer" + (row.index + 1)
                                                 visible: row.occupied && !row.task.done
                                                 enabled: !win.timerBusy
@@ -338,6 +340,7 @@ ApplicationWindow {
                                             }
 
                                         ToolButton {
+                                                id: taskActions
                                                 objectName: "taskActions" + (row.index + 1)
                                             visible: row.occupied
                                             text: "···"
@@ -366,12 +369,12 @@ ApplicationWindow {
 
                                 Shortcut {
                                     sequence: "F2"
-                                    enabled: check.activeFocus && !win.modalOpen
+                                    enabled: row.focused && !win.modalOpen
                                     onActivated: editor.edit(row.task, false)
                                 }
                                 Shortcut {
                                     sequence: "Delete"
-                                    enabled: check.activeFocus && !win.modalOpen
+                                    enabled: row.focused && !win.modalOpen
                                     onActivated: deletion.confirm(row.task)
                                 }
                             }
