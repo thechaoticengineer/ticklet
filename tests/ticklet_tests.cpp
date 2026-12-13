@@ -273,6 +273,35 @@ private slots:
         QCOMPARE(reopened.tasks().first().toMap().value("title").toString(), "Reading");
     }
 
+    void editsTemplateTasksWithoutChangingPreparedDates() {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("tasks.json");
+        Backend backend(path);
+        const QVariantMap writing{{"title", "Writing"}, {"minutes", 90}};
+        const QVariantMap reading{{"title", "Reading"}, {"minutes", 0}};
+        QVERIFY(backend.selectDate("2027-01-03"));
+        QVERIFY(backend.saveTemplate({}, "Deep work", {1}, {writing, reading}));
+        const QString id = backend.workTemplates().first().toMap().value("id").toString();
+        QVERIFY(backend.selectDate("2027-01-04"));
+        const QVariantList prepared = backend.tasks();
+        QCOMPARE(prepared.first().toMap().value("title").toString(), "Writing");
+
+        const QVariantMap invalid{{"title", "Invalid"}, {"minutes", 1.5}};
+        QVERIFY(!backend.saveTemplate(id, "Invalid", {2}, {invalid}));
+        QCOMPARE(backend.workTemplates().first().toMap().value("weekdays").toList(), QVariantList({1}));
+
+        const QVariantMap review{{"title", "  Review  "}, {"minutes", 25}};
+        QVERIFY(backend.saveTemplate(id, "Deep work", {1}, {reading, review}));
+        QCOMPARE(backend.tasks(), prepared);
+
+        Backend reopened(path);
+        QVERIFY(reopened.selectDate("2027-01-11"));
+        const QVariantMap trimmedReview{{"title", "Review"}, {"minutes", 25}};
+        QCOMPARE(reopened.templateTasksFromSelectedDate(), QVariantList({reading, trimmedReview}));
+        QVERIFY(reopened.selectDate("2027-01-04"));
+        QCOMPARE(reopened.tasks(), prepared);
+    }
+
     void templatesRespectLimitsAndPreparedDates() {
         QTemporaryDir dir;
         const QString path = dir.filePath("tasks.json");
