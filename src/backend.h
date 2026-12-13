@@ -6,11 +6,15 @@
 #include <QVariant>
 #include <optional>
 
+#include "focustimer.h"
+
 class Backend : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString selectedDate READ selectedDate NOTIFY dayChanged)
     Q_PROPERTY(QVariantList tasks READ tasks NOTIFY dayChanged)
     Q_PROPERTY(QVariantList schedule READ schedule NOTIFY dayChanged)
+    Q_PROPERTY(int blockMinutes READ blockMinutes NOTIFY settingsChanged)
+    Q_PROPERTY(FocusTimer *focusTimer READ focusTimer CONSTANT)
     Q_PROPERTY(QString error READ error NOTIFY errorChanged)
 
 public:
@@ -19,6 +23,8 @@ public:
     QString selectedDate() const;
     QVariantList tasks() const;
     QVariantList schedule() const;
+    int blockMinutes() const { return m_blockMinutes; }
+    FocusTimer *focusTimer() { return &m_focusTimer; }
     QString error() const { return m_error; }
 
     Q_INVOKABLE bool selectDate(const QString &date);
@@ -30,10 +36,13 @@ public:
     Q_INVOKABLE bool moveTask(const QString &id, int slot);
     Q_INVOKABLE bool saveEntry(const QString &id, const QString &title, const QString &date, const QString &time);
     Q_INVOKABLE bool removeItem(const QString &id);
+    Q_INVOKABLE bool setBlockMinutes(int minutes);
+    Q_INVOKABLE bool startFocus(const QString &id);
 
 signals:
     void dayChanged();
     void errorChanged();
+    void settingsChanged();
 
 private:
     struct Item {
@@ -52,11 +61,14 @@ private:
     static QVariantMap viewOf(const Item &item);
     void load();
     bool save(QList<Item> items);
+    bool save(QList<Item> items, int blockMinutes);
     bool fail(const QString &message);
 
     QString m_path;
     QDate m_day = QDate::currentDate();
     QList<Item> m_items;
+    FocusTimer m_focusTimer;
+    int m_blockMinutes = 50;
     std::optional<QByteArray> m_savedBytes;
     QString m_error;
     bool m_loadFailed = false;

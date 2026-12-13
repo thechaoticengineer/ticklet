@@ -42,6 +42,11 @@ QQuickItem *item(QQuickItem *from, const QString &name) {
     return nullptr;
 }
 
+void click(QQuickWindow *window, QQuickItem *control) {
+    const QPointF center(control->width() / 2, control->height() / 2);
+    QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, control->mapToScene(center).toPoint());
+}
+
 // A hyprctl that answers with response.json beside it and counts its calls.
 QString fakeHyprctl(const QString &directory) {
     const QString command = directory + "/hyprctl";
@@ -221,6 +226,44 @@ private slots:
         QFile file(path);
         QVERIFY(file.open(QIODevice::ReadOnly));
         QCOMPARE(file.readAll(), damaged);
+    }
+
+    void savesBlockLengthAndStartsTheFirstBlock() {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("tasks.json");
+        Backend backend(path);
+        QCOMPARE(backend.blockMinutes(), 50);
+        QVERIFY(backend.setBlockMinutes(45));
+        QVERIFY(backend.addTask("Writing"));
+        const QString id = backend.tasks().first().toMap().value("id").toString();
+        QVERIFY(backend.editTask(id, "Writing", backend.selectedDate(), 90));
+
+        Backend reopened(path);
+        QCOMPARE(reopened.blockMinutes(), 45);
+        QVERIFY(reopened.startFocus(id));
+        QCOMPARE(reopened.focusTimer()->title(), "Writing");
+        QCOMPARE(reopened.focusTimer()->seconds(), 45 * 60);
+        QVERIFY(reopened.focusTimer()->running());
+        QVERIFY(!reopened.startFocus(id));
+    }
+
+    void countsDownAPartialFinalBlock() {
+        FocusTimer timer;
+        QVERIFY(timer.start("Writing", 3, 2));
+        QCOMPARE(timer.seconds(), 2);
+        timer.pause();
+        QVERIFY(timer.paused());
+        QCOMPARE(timer.seconds(), 2);
+        timer.resume();
+        QVERIFY(timer.running());
+        QTRY_VERIFY_WITH_TIMEOUT(timer.betweenBlocks(), 3600);
+        QCOMPARE(timer.seconds(), 0);
+
+        timer.nextBlock();
+        QCOMPARE(timer.seconds(), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(timer.finished(), 2600);
+        timer.reset();
+        QVERIFY(timer.title().isEmpty());
     }
 
     void themeFallsBack() {
@@ -460,6 +503,47 @@ private slots:
         QTRY_VERIFY(editor->property("opened").toBool());
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!editor->property("visible").toBool());
+
+        auto *start = item(window->contentItem(), "taskTimer1");
+        QVERIFY(start);
+        click(window, start);
+        QVERIFY(backend.focusTimer()->running());
+        QCOMPARE(backend.focusTimer()->title(), "Writing");
+        backend.focusTimer()->reset();
+
+        QTest::keyClick(window, Qt::Key_Comma, Qt::ControlModifier);
+        auto *settings = window->findChild<QObject *>("settings");
+        QVERIFY(settings);
+        QTRY_VERIFY(settings->property("opened").toBool());
+        auto *length = item(window->contentItem(), "blockLength");
+        auto *saveSettings = item(window->contentItem(), "saveSettings");
+        QVERIFY(length && saveSettings);
+        length->setProperty("value", 40);
+        click(window, saveSettings);
+        QCOMPARE(backend.blockMinutes(), 40);
+        QTRY_VERIFY(!settings->property("visible").toBool());
+
+        auto *addEntry = item(window->contentItem(), "addEntryButton");
+        QVERIFY(addEntry);
+        click(window, addEntry);
+        QTRY_VERIFY(editor->property("opened").toBool());
+        auto *title = item(window->contentItem(), "itemTitle");
+        auto *time = item(window->contentItem(), "entryTime");
+        auto *save = item(window->contentItem(), "saveItemButton");
+        QVERIFY(title && time && save);
+        title->setProperty("text", "Dentist");
+        time->setProperty("text", "10:30");
+        click(window, save);
+        QCOMPARE(backend.schedule().first().toMap().value("title").toString(), "Dentist");
+        QTRY_VERIFY(!editor->property("visible").toBool());
+
+        auto *date = item(window->contentItem(), "dateButton");
+        auto *calendar = window->findChild<QObject *>("calendar");
+        QVERIFY(date && calendar);
+        click(window, date);
+        QTRY_VERIFY(calendar->property("opened").toBool());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!calendar->property("visible").toBool());
 
         auto *help = window->findChild<QObject *>("help");
         QVERIFY(help);

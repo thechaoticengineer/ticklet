@@ -184,6 +184,19 @@ bool Backend::removeItem(const QString &id) {
     return save(std::move(items));
 }
 
+bool Backend::setBlockMinutes(int minutes) {
+    if (minutes < 1 || minutes > 1440)
+        return fail(tr("Enter a block length between 1 and 1440 minutes."));
+    return save(m_items, minutes);
+}
+
+bool Backend::startFocus(const QString &id) {
+    const auto item = std::find_if(m_items.cbegin(), m_items.cend(), withId(id));
+    if (item == m_items.cend() || item->slot == 0 || item->done)
+        return false;
+    return m_focusTimer.start(item->title, item->minutes * 60, m_blockMinutes * 60);
+}
+
 void Backend::load() {
     QFile file(m_path);
     if (!file.exists())
@@ -199,6 +212,12 @@ void Backend::load() {
     const auto root = QJsonDocument::fromJson(*m_savedBytes).object();
     if (file.error() != QFileDevice::NoError || root.value("version").toInt() != 1
         || !root.value("items").isArray()) {
+        invalid();
+        return;
+    }
+
+    const int blockMinutes = root.contains("blockMinutes") ? root.value("blockMinutes").toInt() : 50;
+    if (blockMinutes < 1 || blockMinutes > 1440) {
         invalid();
         return;
     }
@@ -224,10 +243,15 @@ void Backend::load() {
     }
 
     m_items = std::move(items);
+    m_blockMinutes = blockMinutes;
     m_loadFailed = false;
 }
 
 bool Backend::save(QList<Item> items) {
+    return save(std::move(items), m_blockMinutes);
+}
+
+bool Backend::save(QList<Item> items, int blockMinutes) {
     if (m_loadFailed)
         return fail(tr("Could not read the saved planner. The file was kept intact."));
     const QString saveError = tr("Could not save your changes.");
@@ -248,7 +272,8 @@ bool Backend::save(QList<Item> items) {
     QJsonArray rows;
     for (const Item &item : items)
         rows.append(QJsonObject::fromVariantMap(viewOf(item)));
-    const QByteArray bytes = QJsonDocument(QJsonObject{{"version", 1}, {"items", rows}}).toJson();
+    const QByteArray bytes = QJsonDocument(QJsonObject{{"version", 1}, {"items", rows},
+                                                     {"blockMinutes", blockMinutes}}).toJson();
     QSaveFile file(m_path);
     file.setDirectWriteFallback(false);
     if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
@@ -256,11 +281,15 @@ bool Backend::save(QList<Item> items) {
 
     m_savedBytes = bytes;
     m_items = std::move(items);
+    const bool settingsUpdated = m_blockMinutes != blockMinutes;
+    m_blockMinutes = blockMinutes;
     if (!m_error.isEmpty()) {
         m_error.clear();
         emit errorChanged();
     }
     emit dayChanged();
+    if (settingsUpdated)
+        emit settingsChanged();
     return true;
 }
 

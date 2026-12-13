@@ -25,7 +25,9 @@ ApplicationWindow {
     readonly property color priorityColor: Qt.tint(theme.background, Qt.alpha(theme.accent, 0.13))
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
     readonly property date day: isoDate(backend.selectedDate)
-    readonly property bool modalOpen: calendar.opened || editor.opened || deletion.opened || help.opened
+    readonly property bool modalOpen: calendar.opened || editor.opened || deletion.opened || settings.opened || help.opened
+    readonly property var timer: backend.focusTimer
+    readonly property bool timerBusy: timer.running || timer.paused || timer.betweenBlocks
 
     function isoDate(text) {
         const parts = text.split("-")
@@ -50,8 +52,27 @@ ApplicationWindow {
         }
     }
 
+    function estimateText(minutes, block) {
+        const full = Math.floor(minutes / block)
+        const rest = minutes % block
+        if (full === 0 || (full === 1 && rest === 0))
+            return qsTr("%1 min").arg(minutes)
+        if (rest === 0)
+            return qsTr("%1 × %2 min").arg(full).arg(block)
+        if (full === 1)
+            return qsTr("%1 min + %2 min").arg(block).arg(rest)
+        return qsTr("%1 × %2 min + %3 min").arg(full).arg(block).arg(rest)
+    }
+
+    function countdown(seconds) {
+        const wholeMinutes = Math.floor(seconds / 60)
+        const remainder = seconds % 60
+        return String(wholeMinutes).padStart(2, "0") + ":" + String(remainder).padStart(2, "0")
+    }
+
     Shortcut { sequence: "Ctrl+N"; enabled: !win.modalOpen; onActivated: taskInput.forceActiveFocus() }
     Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
+    Shortcut { sequence: "Ctrl+,"; enabled: !win.modalOpen; onActivated: settings.open() }
     Shortcut { sequence: "F1"; enabled: !win.modalOpen || help.opened; onActivated: help.opened ? help.close() : help.open() }
     Shortcut { sequence: "Ctrl+?"; enabled: !win.modalOpen || help.opened; onActivated: help.opened ? help.close() : help.open() }
 
@@ -112,6 +133,10 @@ ApplicationWindow {
                     objectName: "dateButton"
                     text: qsTr("Choose date")
                     onClicked: calendar.showDay()
+                }
+                Button {
+                    text: qsTr("Settings")
+                    onClicked: settings.open()
                 }
             }
 
@@ -274,9 +299,18 @@ ApplicationWindow {
 
                                         Label {
                                             visible: row.occupied && row.task.minutes > 0
-                                            text: visible ? qsTr("%1 min").arg(row.task.minutes) : ""
+                                                text: visible ? win.estimateText(row.task.minutes, backend.blockMinutes) : ""
                                             color: win.mutedColor
                                         }
+
+                                            ToolButton {
+                                                objectName: "taskTimer" + (row.index + 1)
+                                                visible: row.occupied && !row.task.done
+                                                enabled: !win.timerBusy
+                                                text: "▶"
+                                                Accessible.name: qsTr("Start timer")
+                                                onClicked: backend.startFocus(row.task.id)
+                                            }
 
                                         ToolButton {
                                             visible: row.occupied
@@ -394,6 +428,65 @@ ApplicationWindow {
                                         MenuItem { text: qsTr("Delete"); onTriggered: deletion.confirm(modelData) }
                                     }
                                 }
+                            }
+                        }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: 1
+                            color: win.lineColor
+                        }
+
+                        Label {
+                            Layout.fillWidth: true
+                            text: qsTr("Focus timer")
+                            font.pixelSize: 17
+                            font.weight: Font.DemiBold
+                        }
+
+                        Label {
+                            Layout.fillWidth: true
+                            text: win.timer.title || qsTr("%1-minute work block").arg(backend.blockMinutes)
+                            color: win.mutedColor
+                            elide: Text.ElideRight
+                        }
+
+                        Label {
+                            objectName: "countdown"
+                            Layout.fillWidth: true
+                            text: win.timer.title ? win.countdown(win.timer.seconds) : win.countdown(backend.blockMinutes * 60)
+                            color: win.timer.running ? theme.accent : theme.foreground
+                            font.pixelSize: 35
+                            font.weight: Font.DemiBold
+                        }
+
+                        Label {
+                            Layout.fillWidth: true
+                            visible: win.timer.finished
+                            text: qsTr("Focus time complete")
+                            wrapMode: Text.Wrap
+                            color: win.mutedColor
+                        }
+
+                        RowLayout {
+                            Layout.fillWidth: true
+                            visible: !!win.timer.title
+                            Button {
+                                visible: win.timerBusy
+                                text: win.timer.betweenBlocks ? qsTr("Next block")
+                                      : win.timer.running ? qsTr("Pause") : qsTr("Resume")
+                                onClicked: {
+                                    if (win.timer.betweenBlocks)
+                                        win.timer.nextBlock()
+                                    else if (win.timer.running)
+                                        win.timer.pause()
+                                    else
+                                        win.timer.resume()
+                                }
+                            }
+                            Button {
+                                text: qsTr("Reset")
+                                onClicked: win.timer.reset()
                             }
                         }
                     }
@@ -600,6 +693,60 @@ ApplicationWindow {
     }
 
     Dialog {
+        id: settings
+        objectName: "settings"
+        anchors.centerIn: Overlay.overlay
+        title: qsTr("Settings")
+        modal: true
+        width: 345
+        Material.roundedScale: theme.radius
+        background: Rectangle { color: theme.background; border.color: win.lineColor; radius: theme.radius }
+        property string problem: ""
+
+        onAboutToShow: {
+            blockLength.value = backend.blockMinutes
+            problem = ""
+        }
+
+        ColumnLayout {
+            LayoutMirroring.enabled: win.rightToLeft
+            LayoutMirroring.childrenInherit: true
+
+            Label { text: qsTr("Work block length in minutes") }
+            SpinBox {
+                id: blockLength
+                objectName: "blockLength"
+                Layout.fillWidth: true
+                from: 1
+                to: 1440
+                editable: true
+                Accessible.name: qsTr("Work block length in minutes")
+            }
+            Label {
+                Layout.fillWidth: true
+                text: settings.problem
+                visible: text.length > 0
+                wrapMode: Text.Wrap
+                color: theme.colors.red || theme.foreground
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                Button { text: qsTr("Cancel"); onClicked: settings.close() }
+                Button {
+                    objectName: "saveSettings"
+                    text: qsTr("Save")
+                    onClicked: {
+                        if (backend.setBlockMinutes(blockLength.value))
+                            settings.close()
+                        else
+                            settings.problem = backend.error
+                    }
+                }
+            }
+        }
+    }
+
+    Dialog {
         id: help
         objectName: "help"
         anchors.centerIn: Overlay.overlay
@@ -622,6 +769,7 @@ ApplicationWindow {
                     { key: "Space", action: qsTr("Check or uncheck a task") },
                     { key: "F2", action: qsTr("Edit the selected task") },
                     { key: "Delete", action: qsTr("Delete the selected task") },
+                    { key: "Ctrl+,", action: qsTr("Open settings") },
                     { key: "Ctrl+Q", action: qsTr("Quit") }
                 ]
                 RowLayout {
