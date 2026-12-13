@@ -506,13 +506,22 @@ private slots:
         window->requestActivate();
         QVERIFY(QTest::qWaitForWindowActive(window));
 
+        const auto verifyLiteralTitle = [&](const QString &name, const QString &text) {
+            auto *label = item(window->contentItem(), name);
+            QVERIFY(label);
+            QCOMPARE(label->property("text").toString(), text);
+            QCOMPARE(label->property("textFormat").toInt(), int(Qt::PlainText));
+            QTRY_VERIFY(label->property("contentWidth").toReal() > 0);
+        };
+        const QString literalTask = "<b></b>";
         auto *input = item(window->contentItem(), "taskInput");
         QVERIFY(input);
         QVERIFY(input->hasActiveFocus());
-        input->setProperty("text", "Writing");
+        input->setProperty("text", literalTask);
         QTest::keyClick(window, Qt::Key_Return);
-        QCOMPARE(backend.tasks().first().toMap().value("title").toString(), "Writing");
+        QCOMPARE(backend.tasks().first().toMap().value("title").toString(), literalTask);
         QVERIFY(input->property("text").toString().isEmpty());
+        verifyLiteralTitle("taskTitle1", literalTask);
 
         QTest::keyClick(window, Qt::Key_Down);
         auto *first = item(window->contentItem(), "taskCheck1");
@@ -524,6 +533,15 @@ private slots:
         QTest::keyClick(window, Qt::Key_Space);
         QVERIFY(!first->property("checked").toBool());
         QCOMPARE(backend.tasks().first().toMap().value("done").toBool(), false);
+
+        QTest::keyClick(window, Qt::Key_Delete);
+        auto *deletion = window->findChild<QObject *>("deletion");
+        QVERIFY(deletion);
+        QTRY_VERIFY(deletion->property("opened").toBool());
+        verifyLiteralTitle("deleteTitle", literalTask);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!deletion->property("visible").toBool());
+        first->forceActiveFocus();
 
         QTest::keyClick(window, Qt::Key_F2);
         auto *editor = window->findChild<QObject *>("editor");
@@ -556,7 +574,8 @@ private slots:
         QVERIFY(start);
         click(window, start);
         QVERIFY(backend.focusTimer()->running());
-        QCOMPARE(backend.focusTimer()->title(), "Writing");
+        QCOMPARE(backend.focusTimer()->title(), literalTask);
+        verifyLiteralTitle("timerTitle", literalTask);
         backend.focusTimer()->reset();
 
         QTest::keyClick(window, Qt::Key_Comma, Qt::ControlModifier);
@@ -590,11 +609,13 @@ private slots:
 
         click(window, addEntry);
         QTRY_VERIFY(editor->property("opened").toBool());
-        title->setProperty("text", "Dentist");
+        const QString literalEntry = "<i></i>";
+        title->setProperty("text", literalEntry);
         time->setProperty("text", "10:30");
         click(window, save);
-        QCOMPARE(backend.schedule().first().toMap().value("title").toString(), "Dentist");
+        QCOMPARE(backend.schedule().first().toMap().value("title").toString(), literalEntry);
         QTRY_VERIFY(!editor->property("visible").toBool());
+        verifyLiteralTitle("entryTitle0", literalEntry);
 
         auto *date = item(window->contentItem(), "dateButton");
         auto *calendar = window->findChild<QObject *>("calendar");

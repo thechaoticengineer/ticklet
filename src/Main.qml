@@ -306,8 +306,10 @@ ApplicationWindow {
                                         }
 
                                         Label {
+                                                objectName: "taskTitle" + (row.index + 1)
                                             Layout.fillWidth: true
                                             text: row.occupied ? row.task.title : qsTr("Open slot")
+                                                textFormat: Text.PlainText
                                             elide: Text.ElideRight
                                             color: !row.occupied || row.task.done ? win.mutedColor : theme.foreground
                                             font.pixelSize: 15
@@ -446,8 +448,10 @@ ApplicationWindow {
                                             font.weight: Font.DemiBold
                                         }
                                         Label {
+                                            objectName: "entryTitle" + entry.index
                                             Layout.fillWidth: true
                                             text: entry.modelData.title
+                                            textFormat: Text.PlainText
                                             wrapMode: Text.Wrap
                                         }
                                         ToolButton {
@@ -483,8 +487,10 @@ ApplicationWindow {
                         }
 
                         Label {
+                            objectName: "timerTitle"
                             Layout.fillWidth: true
                             text: win.timer.title || qsTr("%1-minute work block").arg(backend.blockMinutes)
+                            textFormat: Text.PlainText
                             color: win.mutedColor
                             elide: Text.ElideRight
                         }
@@ -757,6 +763,7 @@ ApplicationWindow {
 
     Dialog {
         id: deletion
+        objectName: "deletion"
         anchors.centerIn: Overlay.overlay
         title: qsTr("Delete item?")
         modal: true
@@ -774,9 +781,11 @@ ApplicationWindow {
             LayoutMirroring.enabled: win.rightToLeft
             LayoutMirroring.childrenInherit: true
             Label {
+                objectName: "deleteTitle"
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
                 text: deletion.pending.title || ""
+                textFormat: Text.PlainText
             }
             RowLayout {
                 Layout.alignment: Qt.AlignRight
