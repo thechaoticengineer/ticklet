@@ -76,6 +76,7 @@ bool Backend::selectDate(const QString &date) {
     const QDate day = parseDate(date);
     if (!day.isValid())
         return fail(tr("Enter a date in YYYY-MM-DD format."));
+    clearInputError();
     if (m_day != day) {
         m_day = day;
         emit dayChanged();
@@ -210,7 +211,9 @@ void Backend::load() {
         return;
 
     m_loadFailed = true;
-    const auto invalid = [this] { fail(tr("Could not read the saved planner. The file was kept intact.")); };
+    const auto invalid = [this] {
+        fail(tr("Could not read the saved planner. The file was kept intact."), ErrorKind::Storage);
+    };
     if (!file.open(QIODevice::ReadOnly)) {
         invalid();
         return;
@@ -260,20 +263,20 @@ bool Backend::save(QList<Item> items) {
 
 bool Backend::save(QList<Item> items, int blockMinutes) {
     if (m_loadFailed)
-        return fail(tr("Could not read the saved planner. The file was kept intact."));
+        return fail(tr("Could not read the saved planner. The file was kept intact."), ErrorKind::Storage);
     const QString saveError = tr("Could not save your changes.");
     if (!QDir().mkpath(QFileInfo(m_path).absolutePath()))
-        return fail(saveError);
+        return fail(saveError, ErrorKind::Storage);
 
     // Check the previous contents while holding the lock so another window's changes are preserved.
     QLockFile lock(m_path + ".lock");
     if (!lock.tryLock(0))
-        return fail(tr("The planner is being saved by another window. Try again."));
+        return fail(tr("The planner is being saved by another window. Try again."), ErrorKind::Storage);
     QFile existing(m_path);
     if (existing.exists() != m_savedBytes.has_value()
         || (m_savedBytes && (!existing.open(QIODevice::ReadOnly) || existing.readAll() != *m_savedBytes
                              || existing.error() != QFileDevice::NoError)))
-        return fail(tr("The planner changed in another window. Reopen Ticklet to load it."));
+        return fail(tr("The planner changed in another window. Reopen Ticklet to load it."), ErrorKind::Storage);
     existing.close();
 
     QJsonArray rows;
@@ -284,14 +287,15 @@ bool Backend::save(QList<Item> items, int blockMinutes) {
     QSaveFile file(m_path);
     file.setDirectWriteFallback(false);
     if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
-        return fail(saveError);
+        return fail(saveError, ErrorKind::Storage);
 
     m_savedBytes = bytes;
     m_items = std::move(items);
     const bool settingsUpdated = m_blockMinutes != blockMinutes;
     m_blockMinutes = blockMinutes;
-    if (!m_error.isEmpty()) {
-        m_error.clear();
+    if (!error().isEmpty()) {
+        m_inputError.clear();
+        m_storageError.clear();
         emit errorChanged();
     }
     emit dayChanged();
@@ -300,10 +304,22 @@ bool Backend::save(QList<Item> items, int blockMinutes) {
     return true;
 }
 
-bool Backend::fail(const QString &message) {
-    if (message != m_error) {
-        m_error = message;
+void Backend::clearInputError() {
+    if (!m_inputError.isEmpty()) {
+        m_inputError.clear();
         emit errorChanged();
     }
+}
+
+bool Backend::fail(const QString &message, ErrorKind kind) {
+    const QString previous = error();
+    if (kind == ErrorKind::Storage) {
+        m_inputError.clear();
+        m_storageError = message;
+    } else {
+        m_inputError = message;
+    }
+    if (error() != previous)
+        emit errorChanged();
     return false;
 }

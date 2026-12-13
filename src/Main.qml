@@ -565,6 +565,7 @@ ApplicationWindow {
             calendarInput.forceActiveFocus()
             calendarInput.selectAll()
         }
+        onClosed: backend.clearInputError()
 
         ColumnLayout {
             LayoutMirroring.enabled: win.rightToLeft
@@ -680,6 +681,7 @@ ApplicationWindow {
         }
 
         onOpened: titleField.forceActiveFocus()
+        onClosed: backend.clearInputError()
 
         ColumnLayout {
             spacing: 8
@@ -801,6 +803,7 @@ ApplicationWindow {
             blockLength.value = backend.blockMinutes
             problem = ""
         }
+        onClosed: backend.clearInputError()
 
         ColumnLayout {
             LayoutMirroring.enabled: win.rightToLeft

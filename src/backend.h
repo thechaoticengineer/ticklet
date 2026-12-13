@@ -25,7 +25,7 @@ public:
     QVariantList schedule() const;
     int blockMinutes() const { return m_blockMinutes; }
     FocusTimer *focusTimer() { return &m_focusTimer; }
-    QString error() const { return m_error; }
+    QString error() const { return m_inputError.isEmpty() ? m_storageError : m_inputError; }
 
     Q_INVOKABLE bool selectDate(const QString &date);
     Q_INVOKABLE void shiftDay(int days);
@@ -38,6 +38,7 @@ public:
     Q_INVOKABLE bool removeItem(const QString &id);
     Q_INVOKABLE bool setBlockMinutes(int minutes);
     Q_INVOKABLE bool startFocus(const QString &id);
+    Q_INVOKABLE void clearInputError();
 
 signals:
     void dayChanged();
@@ -45,6 +46,8 @@ signals:
     void settingsChanged();
 
 private:
+    enum class ErrorKind { Input, Storage };
+
     struct Item {
         QString id;
         QString title;
@@ -62,7 +65,7 @@ private:
     void load();
     bool save(QList<Item> items);
     bool save(QList<Item> items, int blockMinutes);
-    bool fail(const QString &message);
+    bool fail(const QString &message, ErrorKind kind = ErrorKind::Input);
 
     QString m_path;
     QDate m_day = QDate::currentDate();
@@ -70,6 +73,7 @@ private:
     FocusTimer m_focusTimer;
     int m_blockMinutes = 50;
     std::optional<QByteArray> m_savedBytes;
-    QString m_error;
+    QString m_inputError;
+    QString m_storageError;
     bool m_loadFailed = false;
 };

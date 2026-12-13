@@ -187,6 +187,10 @@ private slots:
         QVERIFY(backend.toggleTask(firstId));
         QCOMPARE(backend.tasks().first().toMap().value("done").toBool(), true);
         QVERIFY(!backend.addTask("An eighth task"));
+        QVERIFY(!backend.error().isEmpty());
+        backend.shiftDay(1);
+        QVERIFY(backend.error().isEmpty());
+        backend.shiftDay(-1);
         QVERIFY(backend.toggleTask(firstId));
         QCOMPARE(backend.tasks().first(), QVariant(first));
 
@@ -233,6 +237,12 @@ private slots:
         QVERIFY(first.addTask("Saved by the first window"));
         QVERIFY(!second.addTask("Stale write"));
         QVERIFY(second.tasks().first().toMap().isEmpty());
+        const QString storageError = second.error();
+        QVERIFY(!storageError.isEmpty());
+        QVERIFY(!second.selectDate("bad input"));
+        QVERIFY(second.error() != storageError);
+        QVERIFY(second.selectDate("2027-01-15"));
+        QCOMPARE(second.error(), storageError);
 
         Backend loaded(path);
         QCOMPARE(loaded.tasks().first().toMap().value("title").toString(), "Saved by the first window");
@@ -569,6 +579,17 @@ private slots:
         auto *time = item(window->contentItem(), "entryTime");
         auto *save = item(window->contentItem(), "saveItemButton");
         QVERIFY(title && time && save);
+        title->setProperty("text", "Dentist");
+        time->setProperty("text", "invalid");
+        click(window, save);
+        QVERIFY(editor->property("opened").toBool());
+        QVERIFY(!backend.error().isEmpty());
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!editor->property("visible").toBool());
+        QVERIFY(backend.error().isEmpty());
+
+        click(window, addEntry);
+        QTRY_VERIFY(editor->property("opened").toBool());
         title->setProperty("text", "Dentist");
         time->setProperty("text", "10:30");
         click(window, save);
