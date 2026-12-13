@@ -592,15 +592,29 @@ ApplicationWindow {
             titleField.text = item.title || ""
             dateField.text = item.date || backend.selectedDate
             timeField.text = item.time || ""
-            durationField.text = item.minutes ? String(item.minutes) : ""
+            durationField.text = item.minutes ? Number(item.minutes).toLocaleString(Qt.locale(durationValidator.locale), "f", 0) : ""
             problem = ""
             open()
         }
 
         function save() {
+            let minutes = 0
+            if (!entry && durationField.text.length) {
+                try {
+                    minutes = durationField.acceptableInput
+                        ? Number.fromLocaleString(Qt.locale(durationValidator.locale), durationField.text)
+                        : NaN
+                } catch (error) {
+                    minutes = NaN
+                }
+                if (!Number.isInteger(minutes)) {
+                    problem = qsTr("Enter a duration between 0 and 1440 minutes.")
+                    return
+                }
+            }
             const saved = entry
                 ? backend.saveEntry(itemId, titleField.text, dateField.text, timeField.text)
-                : backend.editTask(itemId, titleField.text, dateField.text, Number(durationField.text))
+                : backend.editTask(itemId, titleField.text, dateField.text, minutes)
             if (saved)
                 close()
             else
@@ -641,10 +655,19 @@ ApplicationWindow {
             }
             TextField {
                 id: durationField
+                objectName: "taskDuration"
                 visible: !editor.entry
                 Layout.fillWidth: true
                 placeholderText: qsTr("Estimated minutes")
-                validator: IntValidator { bottom: 0; top: 1440 }
+                validator: IntValidator {
+                    id: durationValidator
+                    bottom: 0
+                    top: 1440
+                    locale: {
+                        const language = translator.language
+                        return Qt.locale().name
+                    }
+                }
                 selectByMouse: true
                 onAccepted: editor.save()
             }

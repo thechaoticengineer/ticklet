@@ -501,6 +501,26 @@ private slots:
         auto *editor = window->findChild<QObject *>("editor");
         QVERIFY(editor);
         QTRY_VERIFY(editor->property("opened").toBool());
+        auto *duration = item(window->contentItem(), "taskDuration");
+        auto *saveTask = item(window->contentItem(), "saveItemButton");
+        QVERIFY(duration && saveTask);
+        duration->setProperty("text", "1,000");
+        QVERIFY(duration->property("acceptableInput").toBool());
+        click(window, saveTask);
+        QCOMPARE(backend.tasks().first().toMap().value("minutes").toInt(), 1000);
+        QTRY_VERIFY(!editor->property("visible").toBool());
+
+        first->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_F2);
+        QTRY_VERIFY(editor->property("opened").toBool());
+        duration->setProperty("text", "1441");
+        QVERIFY(!duration->property("acceptableInput").toBool());
+        auto *taskTitle = item(window->contentItem(), "itemTitle");
+        QVERIFY(taskTitle);
+        taskTitle->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_Return);
+        QVERIFY(editor->property("opened").toBool());
+        QCOMPARE(backend.tasks().first().toMap().value("minutes").toInt(), 1000);
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!editor->property("visible").toBool());
 
