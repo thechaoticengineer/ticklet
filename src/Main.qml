@@ -331,14 +331,17 @@ ApplicationWindow {
                                                 enabled: !win.timerBusy
                                                 text: "▶"
                                                 Accessible.name: qsTr("Start timer")
+                                                onActiveFocusChanged: if (activeFocus) taskScroll.reveal(row)
                                                 onClicked: backend.startFocus(row.task.id)
                                             }
 
                                         ToolButton {
+                                                objectName: "taskActions" + (row.index + 1)
                                             visible: row.occupied
                                             text: "···"
                                             font.pixelSize: 18
                                             Accessible.name: qsTr("Task actions")
+                                                onActiveFocusChanged: if (activeFocus) taskScroll.reveal(row)
                                             onClicked: taskMenu.open()
                                             Menu {
                                                 id: taskMenu

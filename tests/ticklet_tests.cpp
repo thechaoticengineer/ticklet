@@ -636,6 +636,17 @@ private slots:
         QVERIFY(first->hasActiveFocus());
         QTRY_VERIFY(firstSlot->mapToItem(scroll, QPointF()).y() >= 0);
 
+        auto *lastActions = item(window->contentItem(), "taskActions7");
+        auto *lastTimer = item(window->contentItem(), "taskTimer7");
+        QVERIFY(lastActions && lastTimer);
+        addEntry->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_Backtab, Qt::ShiftModifier);
+        QVERIFY(lastActions->hasActiveFocus());
+        QTRY_VERIFY(lastSlot->mapToItem(scroll, QPointF(0, lastSlot->height())).y() <= scroll->height());
+        QTest::keyClick(window, Qt::Key_Backtab, Qt::ShiftModifier);
+        QVERIFY(lastTimer->hasActiveFocus());
+        QTRY_VERIFY(lastSlot->mapToItem(scroll, QPointF(0, lastSlot->height())).y() <= scroll->height());
+
         for (int i = 0; i < 12; ++i)
             QVERIFY(backend.saveEntry({}, QString("Entry %1").arg(i), backend.selectedDate(),
                                       QString("11:%1").arg(i, 2, 10, QLatin1Char('0'))));
