@@ -723,6 +723,14 @@ private slots:
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!deletion->property("visible").toBool());
 
+        auto *sixth = item(window->contentItem(), "taskCheck6");
+        QVERIFY(sixth);
+        lastActions->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_Up);
+        QVERIFY(sixth->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Down);
+        QVERIFY(last->hasActiveFocus());
+
         for (int i = 0; i < 12; ++i)
             QVERIFY(backend.saveEntry({}, QString("Entry %1").arg(i), backend.selectedDate(),
                                       QString("11:%1").arg(i, 2, 10, QLatin1Char('0'))));

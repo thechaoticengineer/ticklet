@@ -246,6 +246,9 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 spacing: 4
 
+                                Keys.onUpPressed: win.focusTask(row.index, -1)
+                                Keys.onDownPressed: win.focusTask(row.index, 1)
+
                                 function focusCheck() {
                                     check.forceActiveFocus()
                                 }
@@ -302,8 +305,6 @@ ApplicationWindow {
                                             }
                                             Accessible.name: row.occupied ? row.task.title : ""
                                                 onActiveFocusChanged: if (activeFocus) taskScroll.reveal(row)
-                                            Keys.onUpPressed: win.focusTask(row.index, -1)
-                                            Keys.onDownPressed: win.focusTask(row.index, 1)
                                         }
 
                                         Label {
@@ -890,7 +891,7 @@ ApplicationWindow {
                     { key: "Ctrl+N", action: qsTr("Focus the add field") },
                     { key: "Enter", action: qsTr("Add the typed task") },
                     { key: "↑ / ↓", action: qsTr("Move between tasks") },
-                    { key: "Space", action: qsTr("Check or uncheck a task") },
+                    { key: "Space", action: qsTr("Toggle the focused checkbox") },
                     { key: "F2", action: qsTr("Edit the selected task") },
                     { key: "Delete", action: qsTr("Delete the selected task") },
                     { key: "Ctrl+,", action: qsTr("Open settings") },

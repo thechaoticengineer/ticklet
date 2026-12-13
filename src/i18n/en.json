@@ -8,7 +8,6 @@
   "Add task": "Add task",
   "Add the typed task": "Add the typed task",
   "Cancel": "Cancel",
-  "Check or uncheck a task": "Check or uncheck a task",
   "Choose date": "Choose date",
   "Could not read the saved planner. The file was kept intact.": "Could not read the saved planner. The file was kept intact.",
   "Could not save your changes.": "Could not save your changes.",
@@ -61,6 +60,7 @@
   "Time (HH:MM)": "Time (HH:MM)",
   "Title": "Title",
   "Today": "Today",
+  "Toggle the focused checkbox": "Toggle the focused checkbox",
   "Top priorities": "Top priorities",
   "Work block length in minutes": "Work block length in minutes"
 }

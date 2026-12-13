@@ -25,7 +25,7 @@ Ticklet opens on today with the quick-add field focused.
 | `Enter` in the add field | Add a work task to the first free slot and keep focus in the field |
 | `Ctrl+N` | Focus the add field |
 | `↑` / `↓` in the list | Move between tasks |
-| `Space` on a task | Check or uncheck it in place |
+| `Space` on a task checkbox | Check or uncheck it in place |
 | `F2` on a task | Edit its title, date, or estimated duration |
 | `Delete` on a task | Ask to delete it |
 | `Ctrl+,` | Open settings |
