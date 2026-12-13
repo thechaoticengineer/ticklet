@@ -451,11 +451,12 @@ ApplicationWindow {
                                             wrapMode: Text.Wrap
                                         }
                                         ToolButton {
+                                            id: entryAction
                                             objectName: "entryActions" + entry.index
                                             text: "···"
                                             font.pixelSize: 18
                                             Accessible.name: qsTr("Entry actions")
-                                            onActiveFocusChanged: if (activeFocus) scheduleList.reveal(entry)
+                                            onActiveFocusChanged: if (activeFocus) scheduleList.reveal(entryAction)
                                             onClicked: entryMenu.open()
                                             Menu {
                                                 id: entryMenu

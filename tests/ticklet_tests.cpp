@@ -650,10 +650,12 @@ private slots:
         for (int i = 0; i < 12; ++i)
             QVERIFY(backend.saveEntry({}, QString("Entry %1").arg(i), backend.selectedDate(),
                                       QString("11:%1").arg(i, 2, 10, QLatin1Char('0'))));
+        QVERIFY(backend.saveEntry({}, QString("Long appointment description. ").repeated(50),
+                                  backend.selectedDate(), "23:59"));
         auto *scheduleView = item(window->contentItem(), "scheduleList");
         QVERIFY(scheduleView);
         addEntry->forceActiveFocus();
-        for (int i = 0; i < 13; ++i) {
+        for (int i = 0; i < 14; ++i) {
             QTest::keyClick(window, Qt::Key_Tab);
             QQuickItem *action = nullptr;
             QTRY_VERIFY((action = item(window->contentItem(), QString("entryActions%1").arg(i))));
