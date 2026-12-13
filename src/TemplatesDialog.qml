@@ -16,7 +16,7 @@ Dialog {
     anchors.centerIn: Overlay.overlay
     title: qsTr("Templates")
     modal: true
-    width: 590
+    width: Math.max(590, actions.implicitWidth + leftPadding + rightPadding)
     Material.roundedScale: theme.radius
     background: Rectangle {
         color: theme.background
@@ -209,6 +209,7 @@ Dialog {
         }
 
         RowLayout {
+            id: actions
             Layout.fillWidth: true
 
             Button {

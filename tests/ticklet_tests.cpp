@@ -746,9 +746,12 @@ private slots:
         auto *useTemplate = item(window->contentItem(), "loadTemplate");
         auto *replacement = dialog->findChild<QObject *>("replaceTemplateDay");
         QVERIFY(useTemplate && replacement);
-        const qreal contentRight = dialog->property("x").toReal() + dialog->property("width").toReal()
-            - dialog->property("rightPadding").toReal();
-        QTRY_VERIFY(picker->mapToScene(QPointF(picker->width(), 0)).x() <= contentRight + 0.5);
+        const auto contentRight = [dialog] {
+            return dialog->property("x").toReal() + dialog->property("width").toReal()
+                - dialog->property("rightPadding").toReal();
+        };
+        QTRY_VERIFY(picker->mapToScene(QPointF(picker->width(), 0)).x() <= contentRight() + 0.5);
+        QVERIFY(dialog->property("width").toReal() <= window->width());
         useTemplate->forceActiveFocus();
         QTest::keyClick(window, Qt::Key_Space);
         QTRY_VERIFY(replacement->property("opened").toBool());
