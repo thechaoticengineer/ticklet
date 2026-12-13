@@ -781,20 +781,27 @@ ApplicationWindow {
             open()
         }
 
-        ColumnLayout {
+        contentItem: ColumnLayout {
             LayoutMirroring.enabled: win.rightToLeft
             LayoutMirroring.childrenInherit: true
             Label {
                 objectName: "deleteTitle"
                 Layout.fillWidth: true
                 wrapMode: Text.Wrap
+                maximumLineCount: 3
+                elide: Text.ElideRight
                 text: deletion.pending.title || ""
                 textFormat: Text.PlainText
             }
             RowLayout {
                 Layout.alignment: Qt.AlignRight
-                Button { text: qsTr("Cancel"); onClicked: deletion.close() }
                 Button {
+                    objectName: "cancelDeletion"
+                    text: qsTr("Cancel")
+                    onClicked: deletion.close()
+                }
+                Button {
+                    objectName: "confirmDeletion"
                     text: qsTr("Delete")
                     onClicked: {
                         backend.removeItem(deletion.pending.id)

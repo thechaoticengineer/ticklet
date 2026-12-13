@@ -688,8 +688,8 @@ private slots:
         for (int i = 0; i < 12; ++i)
             QVERIFY(backend.saveEntry({}, QString("Entry %1").arg(i), backend.selectedDate(),
                                       QString("11:%1").arg(i, 2, 10, QLatin1Char('0'))));
-        QVERIFY(backend.saveEntry({}, QString("Long appointment description. ").repeated(50),
-                                  backend.selectedDate(), "23:59"));
+        const QString longTitle = QString("Long appointment description. ").repeated(50).trimmed();
+        QVERIFY(backend.saveEntry({}, longTitle, backend.selectedDate(), "23:59"));
         auto *scheduleView = item(window->contentItem(), "scheduleList");
         QVERIFY(scheduleView);
         addEntry->forceActiveFocus();
@@ -703,6 +703,23 @@ private slots:
             const qreal center = action->mapToItem(scheduleView, QPointF(0, action->height() / 2)).y();
             QVERIFY(center >= 0 && center <= scheduleView->height());
         }
+
+        const QString firstId = backend.tasks().first().toMap().value("id").toString();
+        QVERIFY(backend.editTask(firstId, longTitle, backend.selectedDate(), 0));
+        first->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_Delete);
+        QTRY_VERIFY(deletion->property("opened").toBool());
+        auto *cancel = item(window->contentItem(), "cancelDeletion");
+        auto *confirm = item(window->contentItem(), "confirmDeletion");
+        QVERIFY(cancel && confirm);
+        const QRectF screen(0, 0, window->width(), window->height());
+        for (auto *button : {cancel, confirm}) {
+            QVERIFY(screen.contains(button->mapToScene(QPointF())));
+            QVERIFY(screen.contains(button->mapToScene(QPointF(button->width(), button->height()))));
+        }
+        click(window, cancel);
+        QTRY_VERIFY(!deletion->property("visible").toBool());
+        QCOMPARE(backend.tasks().first().toMap().value("id").toString(), firstId);
 
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);
