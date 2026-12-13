@@ -553,6 +553,25 @@ private slots:
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!help->property("visible").toBool());
 
+        window->resize(790, 500);
+        for (int i = 2; i <= 7; ++i)
+            QVERIFY(backend.addTask(QString("Task %1").arg(i)));
+        auto *scroll = item(window->contentItem(), "taskScroll");
+        auto *last = item(window->contentItem(), "taskCheck7");
+        auto *firstSlot = item(window->contentItem(), "taskSlot1");
+        auto *lastSlot = item(window->contentItem(), "taskSlot7");
+        QVERIFY(scroll && last && firstSlot && lastSlot);
+        QTRY_VERIFY(scroll->height() < 400);
+        QTest::keyClick(window, Qt::Key_N, Qt::ControlModifier);
+        for (int i = 0; i < 7; ++i)
+            QTest::keyClick(window, Qt::Key_Down);
+        QVERIFY(last->hasActiveFocus());
+        QTRY_VERIFY(lastSlot->mapToItem(scroll, QPointF(0, lastSlot->height())).y() <= scroll->height());
+        for (int i = 0; i < 6; ++i)
+            QTest::keyClick(window, Qt::Key_Up);
+        QVERIFY(first->hasActiveFocus());
+        QTRY_VERIFY(firstSlot->mapToItem(scroll, QPointF()).y() >= 0);
+
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);
     }

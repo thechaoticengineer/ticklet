@@ -199,10 +199,21 @@ ApplicationWindow {
 
                     ScrollView {
                         id: taskScroll
+                        objectName: "taskScroll"
                         Layout.fillWidth: true
                         Layout.fillHeight: true
                         contentWidth: availableWidth
                         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+
+                        function reveal(row) {
+                            const viewport = contentItem as Flickable
+                            const top = row.mapToItem(viewport.contentItem, 0, 0).y
+                            const bottom = top + row.height
+                            if (top < viewport.contentY)
+                                viewport.contentY = top
+                            else if (bottom > viewport.contentY + viewport.height)
+                                viewport.contentY = bottom - viewport.height
+                        }
 
                         ColumnLayout {
                             width: taskScroll.availableWidth
@@ -240,6 +251,7 @@ ApplicationWindow {
                                 }
 
                                 Rectangle {
+                                        objectName: "taskSlot" + (row.index + 1)
                                     Layout.fillWidth: true
                                     implicitHeight: 47
                                     radius: Math.min(theme.radius, 4)
@@ -279,6 +291,7 @@ ApplicationWindow {
                                                 return check.checkState
                                             }
                                             Accessible.name: row.occupied ? row.task.title : ""
+                                                onActiveFocusChanged: if (activeFocus) taskScroll.reveal(row)
                                             Keys.onUpPressed: win.focusTask(row.index, -1)
                                             Keys.onDownPressed: win.focusTask(row.index, 1)
                                         }
