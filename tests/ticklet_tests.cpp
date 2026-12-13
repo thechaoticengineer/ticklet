@@ -592,6 +592,23 @@ private slots:
         QVERIFY(first->hasActiveFocus());
         QTRY_VERIFY(firstSlot->mapToItem(scroll, QPointF()).y() >= 0);
 
+        for (int i = 0; i < 12; ++i)
+            QVERIFY(backend.saveEntry({}, QString("Entry %1").arg(i), backend.selectedDate(),
+                                      QString("11:%1").arg(i, 2, 10, QLatin1Char('0'))));
+        auto *scheduleView = item(window->contentItem(), "scheduleList");
+        QVERIFY(scheduleView);
+        addEntry->forceActiveFocus();
+        for (int i = 0; i < 13; ++i) {
+            QTest::keyClick(window, Qt::Key_Tab);
+            QQuickItem *action = nullptr;
+            QTRY_VERIFY((action = item(window->contentItem(), QString("entryActions%1").arg(i))));
+            QVERIFY2(action->hasActiveFocus(),
+                     qPrintable(QString("Expected entry %1, focused %2")
+                                    .arg(i).arg(window->activeFocusItem()->objectName())));
+            const qreal center = action->mapToItem(scheduleView, QPointF(0, action->height() / 2)).y();
+            QVERIFY(center >= 0 && center <= scheduleView->height());
+        }
+
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);
     }

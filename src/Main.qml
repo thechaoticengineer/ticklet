@@ -76,6 +76,21 @@ ApplicationWindow {
     Shortcut { sequence: "F1"; enabled: !win.modalOpen || help.opened; onActivated: help.opened ? help.close() : help.open() }
     Shortcut { sequence: "Ctrl+?"; enabled: !win.modalOpen || help.opened; onActivated: help.opened ? help.close() : help.open() }
 
+    component RevealScrollView: ScrollView {
+        contentWidth: availableWidth
+        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+
+        function reveal(row) {
+            const viewport = contentItem as Flickable
+            const top = row.mapToItem(viewport.contentItem, 0, 0).y
+            const bottom = top + row.height
+            if (top < viewport.contentY)
+                viewport.contentY = top
+            else if (bottom > viewport.contentY + viewport.height)
+                viewport.contentY = bottom - viewport.height
+        }
+    }
+
     Item {
         anchors.fill: parent
         LayoutMirroring.enabled: win.rightToLeft
@@ -197,23 +212,11 @@ ApplicationWindow {
                         }
                     }
 
-                    ScrollView {
+                    RevealScrollView {
                         id: taskScroll
                         objectName: "taskScroll"
                         Layout.fillWidth: true
                         Layout.fillHeight: true
-                        contentWidth: availableWidth
-                        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
-
-                        function reveal(row) {
-                            const viewport = contentItem as Flickable
-                            const top = row.mapToItem(viewport.contentItem, 0, 0).y
-                            const bottom = top + row.height
-                            if (top < viewport.contentY)
-                                viewport.contentY = top
-                            else if (bottom > viewport.contentY + viewport.height)
-                                viewport.contentY = bottom - viewport.height
-                        }
 
                         ColumnLayout {
                             width: taskScroll.availableWidth
@@ -402,43 +405,55 @@ ApplicationWindow {
 
                         Label {
                             Layout.fillWidth: true
-                            visible: scheduleList.count === 0
+                            visible: entries.count === 0
                             text: qsTr("No scheduled entries")
                             color: win.mutedColor
                             wrapMode: Text.Wrap
                         }
 
-                        ListView {
+                        RevealScrollView {
                             id: scheduleList
+                            objectName: "scheduleList"
                             Layout.fillWidth: true
                             Layout.fillHeight: true
-                            model: backend.schedule
-                            spacing: 2
-                            clip: true
 
-                            delegate: RowLayout {
-                                required property var modelData
-                                width: ListView.view.width
-                                spacing: 8
+                            ColumnLayout {
+                                width: scheduleList.availableWidth
+                                spacing: 2
 
-                                Label {
-                                    text: modelData.time
-                                    font.weight: Font.DemiBold
-                                }
-                                Label {
-                                    Layout.fillWidth: true
-                                    text: modelData.title
-                                    wrapMode: Text.Wrap
-                                }
-                                ToolButton {
-                                    text: "···"
-                                    font.pixelSize: 18
-                                    Accessible.name: qsTr("Entry actions")
-                                    onClicked: entryMenu.open()
-                                    Menu {
-                                        id: entryMenu
-                                        MenuItem { text: qsTr("Edit"); onTriggered: editor.edit(modelData, true) }
-                                        MenuItem { text: qsTr("Delete"); onTriggered: deletion.confirm(modelData) }
+                                Repeater {
+                                    id: entries
+                                    model: backend.schedule
+
+                                    delegate: RowLayout {
+                                        id: entry
+                                        required property var modelData
+                                        required property int index
+                                        Layout.fillWidth: true
+                                        spacing: 8
+
+                                        Label {
+                                            text: entry.modelData.time
+                                            font.weight: Font.DemiBold
+                                        }
+                                        Label {
+                                            Layout.fillWidth: true
+                                            text: entry.modelData.title
+                                            wrapMode: Text.Wrap
+                                        }
+                                        ToolButton {
+                                            objectName: "entryActions" + entry.index
+                                            text: "···"
+                                            font.pixelSize: 18
+                                            Accessible.name: qsTr("Entry actions")
+                                            onActiveFocusChanged: if (activeFocus) scheduleList.reveal(entry)
+                                            onClicked: entryMenu.open()
+                                            Menu {
+                                                id: entryMenu
+                                                MenuItem { text: qsTr("Edit"); onTriggered: editor.edit(entry.modelData, true) }
+                                                MenuItem { text: qsTr("Delete"); onTriggered: deletion.confirm(entry.modelData) }
+                                            }
+                                        }
                                     }
                                 }
                             }
