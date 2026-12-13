@@ -2,6 +2,10 @@
 
 Ticklet is a proposed native daily planner for Omarchy with a short, ordered work list, scheduled entries, and a focus timer.
 
+## Development
+
+Build with `bin/build`, run the offscreen test suite with `bin/test`, and launch the app with `./build/ticklet`. Ticklet uses C++17, Qt 6 with Qt Quick/QML, and CMake.
+
 ## First release
 
 Ticklet opens on today with the quick-add field focused.

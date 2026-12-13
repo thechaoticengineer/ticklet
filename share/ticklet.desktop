@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Ticklet
+Comment=Plan daily work and scheduled entries
+Exec=ticklet
+Icon=ticklet
+Terminal=false
+Categories=Utility;
+StartupWMClass=ticklet

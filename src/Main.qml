@@ -1,0 +1,641 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Controls.Material
+import QtQuick.Layouts
+
+ApplicationWindow {
+    id: win
+
+    width: 920
+    height: 674
+    minimumWidth: 790
+    minimumHeight: 500
+    visible: true
+    title: "Ticklet"
+    color: theme.background
+
+    Material.theme: theme.light ? Material.Light : Material.Dark
+    Material.accent: theme.accent
+    Material.background: theme.background
+    Material.foreground: theme.foreground
+
+    readonly property color panelColor: Qt.tint(theme.background, Qt.alpha(theme.foreground, 0.035))
+    readonly property color lineColor: Qt.alpha(theme.foreground, 0.16)
+    readonly property color mutedColor: Qt.tint(theme.background, Qt.alpha(theme.foreground, 0.68))
+    readonly property color priorityColor: Qt.tint(theme.background, Qt.alpha(theme.accent, 0.13))
+    readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
+    readonly property date day: isoDate(backend.selectedDate)
+    readonly property bool modalOpen: calendar.opened || editor.opened || deletion.opened || help.opened
+
+    function isoDate(text) {
+        const parts = text.split("-")
+        return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]))
+    }
+
+    function addTask() {
+        if (backend.addTask(taskInput.text)) {
+            taskInput.clear()
+            taskInput.forceActiveFocus()
+        }
+    }
+
+    function focusTask(from, direction) {
+        const tasks = backend.tasks
+        for (let i = from + direction; i >= 0 && i < tasks.length; i += direction) {
+            if (tasks[i].id) {
+                const row = taskRows.itemAt(i) as WorkRow
+                row.focusCheck()
+                return
+            }
+        }
+    }
+
+    Shortcut { sequence: "Ctrl+N"; enabled: !win.modalOpen; onActivated: taskInput.forceActiveFocus() }
+    Shortcut { sequence: "Ctrl+Q"; onActivated: Qt.quit() }
+    Shortcut { sequence: "F1"; enabled: !win.modalOpen || help.opened; onActivated: help.opened ? help.close() : help.open() }
+    Shortcut { sequence: "Ctrl+?"; enabled: !win.modalOpen || help.opened; onActivated: help.opened ? help.close() : help.open() }
+
+    Item {
+        anchors.fill: parent
+        LayoutMirroring.enabled: win.rightToLeft
+        LayoutMirroring.childrenInherit: true
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 28
+            spacing: 15
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 7
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 4
+
+                    Label {
+                        text: "Ticklet"
+                        color: win.mutedColor
+                        font.pixelSize: 13
+                        font.weight: Font.DemiBold
+                    }
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: {
+                            const language = translator.language
+                            return win.day.toLocaleDateString(Qt.locale(), Locale.LongFormat)
+                        }
+                        font.pixelSize: 29
+                        font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                    }
+                }
+
+                ToolButton {
+                    text: win.rightToLeft ? "›" : "‹"
+                    font.pixelSize: 23
+                    Accessible.name: qsTr("Previous day")
+                    onClicked: backend.shiftDay(-1)
+                }
+                Button {
+                    text: qsTr("Today")
+                    onClicked: backend.showToday()
+                }
+                ToolButton {
+                    text: win.rightToLeft ? "‹" : "›"
+                    font.pixelSize: 23
+                    Accessible.name: qsTr("Next day")
+                    onClicked: backend.shiftDay(1)
+                }
+                Button {
+                    objectName: "dateButton"
+                    text: qsTr("Choose date")
+                    onClicked: calendar.showDay()
+                }
+            }
+
+            Rectangle {
+                Layout.fillWidth: true
+                implicitHeight: 1
+                color: win.lineColor
+            }
+
+            Label {
+                Layout.fillWidth: true
+                visible: text.length > 0
+                text: backend.error
+                wrapMode: Text.Wrap
+                color: theme.colors.red || theme.foreground
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: 22
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.minimumWidth: 440
+                    spacing: 8
+
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        TextField {
+                            id: taskInput
+                            objectName: "taskInput"
+                            Layout.fillWidth: true
+                            focus: true
+                            placeholderText: qsTr("New work task")
+                            selectByMouse: true
+                            onAccepted: if (text.trim().length > 0) win.addTask()
+                            Keys.onDownPressed: win.focusTask(-1, 1)
+                        }
+
+                        Button {
+                            id: addButton
+                            text: qsTr("Add task")
+                            enabled: taskInput.text.trim().length > 0
+                            highlighted: true
+                            Material.roundedScale: theme.radius
+                            contentItem: Label {
+                                text: addButton.text
+                                font: addButton.font
+                                color: addButton.enabled ? theme.accentForeground : win.mutedColor
+                                horizontalAlignment: Text.AlignHCenter
+                                verticalAlignment: Text.AlignVCenter
+                            }
+                            onClicked: win.addTask()
+                        }
+                    }
+
+                    ScrollView {
+                        id: taskScroll
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        contentWidth: availableWidth
+                        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+
+                        ColumnLayout {
+                            width: taskScroll.availableWidth
+                            spacing: 4
+
+                            Repeater {
+                                id: taskRows
+                                model: 7
+
+                                delegate: WorkRow {}
+                            }
+
+                            component WorkRow: ColumnLayout {
+                                id: row
+                                required property int index
+                                readonly property var task: backend.tasks[index]
+                                readonly property bool occupied: !!task.id
+                                readonly property bool topPriority: index < 3
+
+                                Layout.fillWidth: true
+                                spacing: 4
+
+                                function focusCheck() {
+                                    check.forceActiveFocus()
+                                }
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    Layout.topMargin: row.index === 0 ? 6 : 12
+                                    Layout.bottomMargin: 3
+                                    visible: row.index === 0 || row.index === 3
+                                    text: row.index === 0 ? qsTr("Top priorities") : qsTr("Other tasks")
+                                    font.pixelSize: 14
+                                    font.weight: Font.DemiBold
+                                }
+
+                                Rectangle {
+                                    Layout.fillWidth: true
+                                    implicitHeight: 47
+                                    radius: Math.min(theme.radius, 4)
+                                    color: row.topPriority ? win.priorityColor : win.panelColor
+                                    border.color: check.activeFocus ? theme.accent : win.lineColor
+
+                                    Rectangle {
+                                        anchors.left: parent.left
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 3
+                                        height: parent.height - 2
+                                        color: theme.accent
+                                        visible: row.topPriority
+                                    }
+
+                                    RowLayout {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 12
+                                        anchors.rightMargin: 8
+                                        spacing: 8
+
+                                        Label {
+                                            Layout.preferredWidth: 21
+                                            text: Number(row.index + 1).toLocaleString(Qt.locale(), "f", 0)
+                                            font.pixelSize: 16
+                                            font.weight: row.topPriority ? Font.Bold : Font.Medium
+                                        }
+
+                                        CheckBox {
+                                            id: check
+                                            objectName: "taskCheck" + (row.index + 1)
+                                            visible: row.occupied
+                                            enabled: visible
+                                            checked: row.occupied && row.task.done
+                                            nextCheckState: function() {
+                                                backend.toggleTask(row.task.id)
+                                                return check.checkState
+                                            }
+                                            Accessible.name: row.occupied ? row.task.title : ""
+                                            Keys.onUpPressed: win.focusTask(row.index, -1)
+                                            Keys.onDownPressed: win.focusTask(row.index, 1)
+                                        }
+
+                                        Label {
+                                            Layout.fillWidth: true
+                                            text: row.occupied ? row.task.title : qsTr("Open slot")
+                                            elide: Text.ElideRight
+                                            color: !row.occupied || row.task.done ? win.mutedColor : theme.foreground
+                                            font.pixelSize: 15
+                                            font.weight: row.topPriority ? Font.DemiBold : Font.Normal
+                                            font.strikeout: row.occupied && row.task.done
+                                            TapHandler {
+                                                enabled: row.occupied
+                                                onTapped: row.focusCheck()
+                                            }
+                                        }
+
+                                        Label {
+                                            visible: row.occupied && row.task.minutes > 0
+                                            text: visible ? qsTr("%1 min").arg(row.task.minutes) : ""
+                                            color: win.mutedColor
+                                        }
+
+                                        ToolButton {
+                                            visible: row.occupied
+                                            text: "···"
+                                            font.pixelSize: 18
+                                            Accessible.name: qsTr("Task actions")
+                                            onClicked: taskMenu.open()
+                                            Menu {
+                                                id: taskMenu
+                                                MenuItem { text: qsTr("Edit"); onTriggered: editor.edit(row.task, false) }
+                                                MenuItem {
+                                                    text: qsTr("Move up")
+                                                    enabled: row.index > 0
+                                                    onTriggered: backend.moveTask(row.task.id, row.index)
+                                                }
+                                                MenuItem {
+                                                    text: qsTr("Move down")
+                                                    enabled: row.index < 6
+                                                    onTriggered: backend.moveTask(row.task.id, row.index + 2)
+                                                }
+                                                MenuItem { text: qsTr("Delete"); onTriggered: deletion.confirm(row.task) }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Shortcut {
+                                    sequence: "F2"
+                                    enabled: check.activeFocus && !win.modalOpen
+                                    onActivated: editor.edit(row.task, false)
+                                }
+                                Shortcut {
+                                    sequence: "Delete"
+                                    enabled: check.activeFocus && !win.modalOpen
+                                    onActivated: deletion.confirm(row.task)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    Layout.preferredWidth: 295
+                    Layout.minimumWidth: 240
+                    Layout.fillHeight: true
+                    color: win.panelColor
+                    border.color: win.lineColor
+                    radius: theme.radius
+
+                    ColumnLayout {
+                        anchors.fill: parent
+                        anchors.margins: 15
+                        spacing: 11
+
+                        RowLayout {
+                            Layout.fillWidth: true
+
+                            Label {
+                                Layout.fillWidth: true
+                                text: qsTr("Schedule")
+                                font.pixelSize: 17
+                                font.weight: Font.DemiBold
+                            }
+                            Button {
+                                objectName: "addEntryButton"
+                                text: qsTr("Add entry")
+                                onClicked: editor.edit({}, true)
+                            }
+                        }
+
+                        Rectangle {
+                            Layout.fillWidth: true
+                            implicitHeight: 1
+                            color: win.lineColor
+                        }
+
+                        Label {
+                            Layout.fillWidth: true
+                            visible: scheduleList.count === 0
+                            text: qsTr("No scheduled entries")
+                            color: win.mutedColor
+                            wrapMode: Text.Wrap
+                        }
+
+                        ListView {
+                            id: scheduleList
+                            Layout.fillWidth: true
+                            Layout.fillHeight: true
+                            model: backend.schedule
+                            spacing: 2
+                            clip: true
+
+                            delegate: RowLayout {
+                                required property var modelData
+                                width: ListView.view.width
+                                spacing: 8
+
+                                Label {
+                                    text: modelData.time
+                                    font.weight: Font.DemiBold
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: modelData.title
+                                    wrapMode: Text.Wrap
+                                }
+                                ToolButton {
+                                    text: "···"
+                                    font.pixelSize: 18
+                                    Accessible.name: qsTr("Entry actions")
+                                    onClicked: entryMenu.open()
+                                    Menu {
+                                        id: entryMenu
+                                        MenuItem { text: qsTr("Edit"); onTriggered: editor.edit(modelData, true) }
+                                        MenuItem { text: qsTr("Delete"); onTriggered: deletion.confirm(modelData) }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Dialog {
+        id: calendar
+        objectName: "calendar"
+        anchors.centerIn: Overlay.overlay
+        title: qsTr("Choose date")
+        modal: true
+        width: 345
+        standardButtons: Dialog.Cancel
+        Material.roundedScale: theme.radius
+        background: Rectangle { color: theme.background; border.color: win.lineColor; radius: theme.radius }
+
+        property date month: new Date()
+
+        function showDay() {
+            month = new Date(win.day.getFullYear(), win.day.getMonth(), 1)
+            open()
+        }
+
+        function shiftMonth(amount) {
+            month = new Date(month.getFullYear(), month.getMonth() + amount, 1)
+        }
+
+        ColumnLayout {
+            LayoutMirroring.enabled: win.rightToLeft
+            LayoutMirroring.childrenInherit: true
+
+            RowLayout {
+                Layout.fillWidth: true
+                ToolButton {
+                    text: win.rightToLeft ? "›" : "‹"
+                    Accessible.name: qsTr("Previous month")
+                    onClicked: calendar.shiftMonth(-1)
+                }
+                Label {
+                    Layout.fillWidth: true
+                    horizontalAlignment: Text.AlignHCenter
+                    text: grid.title
+                    font.weight: Font.DemiBold
+                }
+                ToolButton {
+                    text: win.rightToLeft ? "‹" : "›"
+                    Accessible.name: qsTr("Next month")
+                    onClicked: calendar.shiftMonth(1)
+                }
+            }
+
+            DayOfWeekRow { Layout.fillWidth: true; locale: grid.locale }
+            MonthGrid {
+                id: grid
+                Layout.fillWidth: true
+                year: calendar.month.getFullYear()
+                month: calendar.month.getMonth()
+                locale: {
+                    const language = translator.language
+                    return Qt.locale()
+                }
+                onClicked: function(date) {
+                    if (backend.selectDate(Qt.formatDate(date, "yyyy-MM-dd")))
+                        calendar.close()
+                }
+            }
+        }
+    }
+
+    Dialog {
+        id: editor
+        objectName: "editor"
+        anchors.centerIn: Overlay.overlay
+        title: entry ? (itemId ? qsTr("Edit entry") : qsTr("Add entry")) : qsTr("Edit task")
+        modal: true
+        width: 356
+        Material.roundedScale: theme.radius
+        background: Rectangle { color: theme.background; border.color: win.lineColor; radius: theme.radius }
+
+        property bool entry: false
+        property string itemId: ""
+        property string problem: ""
+
+        function edit(item, scheduled) {
+            entry = scheduled
+            itemId = item.id || ""
+            titleField.text = item.title || ""
+            dateField.text = item.date || backend.selectedDate
+            timeField.text = item.time || ""
+            durationField.text = item.minutes ? String(item.minutes) : ""
+            problem = ""
+            open()
+        }
+
+        function save() {
+            const saved = entry
+                ? backend.saveEntry(itemId, titleField.text, dateField.text, timeField.text)
+                : backend.editTask(itemId, titleField.text, dateField.text, Number(durationField.text))
+            if (saved)
+                close()
+            else
+                problem = backend.error
+        }
+
+        onOpened: titleField.forceActiveFocus()
+
+        ColumnLayout {
+            spacing: 8
+            LayoutMirroring.enabled: win.rightToLeft
+            LayoutMirroring.childrenInherit: true
+
+            TextField {
+                id: titleField
+                objectName: "itemTitle"
+                Layout.fillWidth: true
+                placeholderText: qsTr("Title")
+                selectByMouse: true
+                onAccepted: editor.save()
+            }
+            TextField {
+                id: dateField
+                objectName: "itemDate"
+                Layout.fillWidth: true
+                placeholderText: qsTr("Date (YYYY-MM-DD)")
+                selectByMouse: true
+                onAccepted: editor.save()
+            }
+            TextField {
+                id: timeField
+                objectName: "entryTime"
+                visible: editor.entry
+                Layout.fillWidth: true
+                placeholderText: qsTr("Time (HH:MM)")
+                selectByMouse: true
+                onAccepted: editor.save()
+            }
+            TextField {
+                id: durationField
+                visible: !editor.entry
+                Layout.fillWidth: true
+                placeholderText: qsTr("Estimated minutes")
+                validator: IntValidator { bottom: 0; top: 1440 }
+                selectByMouse: true
+                onAccepted: editor.save()
+            }
+            Label {
+                Layout.fillWidth: true
+                visible: text.length > 0
+                text: editor.problem
+                wrapMode: Text.Wrap
+                color: theme.colors.red || theme.foreground
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                Button { text: qsTr("Cancel"); onClicked: editor.close() }
+                Button {
+                    objectName: "saveItemButton"
+                    text: qsTr("Save")
+                    enabled: editor.entry || durationField.acceptableInput || !durationField.text.length
+                    onClicked: editor.save()
+                }
+            }
+        }
+    }
+
+    Dialog {
+        id: deletion
+        anchors.centerIn: Overlay.overlay
+        title: qsTr("Delete item?")
+        modal: true
+        width: 340
+        Material.roundedScale: theme.radius
+        background: Rectangle { color: theme.background; border.color: win.lineColor; radius: theme.radius }
+        property var pending: ({})
+
+        function confirm(item) {
+            pending = item
+            open()
+        }
+
+        ColumnLayout {
+            LayoutMirroring.enabled: win.rightToLeft
+            LayoutMirroring.childrenInherit: true
+            Label {
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+                text: deletion.pending.title || ""
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                Button { text: qsTr("Cancel"); onClicked: deletion.close() }
+                Button {
+                    text: qsTr("Delete")
+                    onClicked: {
+                        backend.removeItem(deletion.pending.id)
+                        deletion.close()
+                    }
+                }
+            }
+        }
+    }
+
+    Dialog {
+        id: help
+        objectName: "help"
+        anchors.centerIn: Overlay.overlay
+        title: qsTr("Keyboard shortcuts")
+        modal: true
+        width: 410
+        standardButtons: Dialog.Close
+        Material.roundedScale: theme.radius
+        background: Rectangle { color: theme.background; border.color: win.lineColor; radius: theme.radius }
+
+        ColumnLayout {
+            LayoutMirroring.enabled: win.rightToLeft
+            LayoutMirroring.childrenInherit: true
+
+            Repeater {
+                model: [
+                    { key: "Ctrl+N", action: qsTr("Focus the add field") },
+                    { key: "Enter", action: qsTr("Add the typed task") },
+                    { key: "↑ / ↓", action: qsTr("Move between tasks") },
+                    { key: "Space", action: qsTr("Check or uncheck a task") },
+                    { key: "F2", action: qsTr("Edit the selected task") },
+                    { key: "Delete", action: qsTr("Delete the selected task") },
+                    { key: "Ctrl+Q", action: qsTr("Quit") }
+                ]
+                RowLayout {
+                    required property var modelData
+                    Label {
+                        Layout.preferredWidth: 82
+                        text: modelData.key
+                        font.weight: Font.DemiBold
+                    }
+                    Label { text: modelData.action }
+                }
+            }
+        }
+    }
+
+    Component.onCompleted: taskInput.forceActiveFocus()
+}
