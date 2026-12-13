@@ -800,6 +800,17 @@ private slots:
         QTest::keyClick(window, Qt::Key_Down);
         QVERIFY(third->hasActiveFocus());
 
+        second->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_F2);
+        QTRY_VERIFY(editor->property("opened").toBool());
+        auto *taskDate = item(window->contentItem(), "itemDate");
+        QVERIFY(taskDate);
+        taskDate->setProperty("text", QDate::fromString(firstDay, Qt::ISODate).addDays(1).toString(Qt::ISODate));
+        click(window, saveTask);
+        QTRY_VERIFY(!editor->property("visible").toBool());
+        QVERIFY(backend.tasks().at(1).toMap().isEmpty());
+        QTRY_VERIFY(third->hasActiveFocus());
+
         Backend competing(dir.filePath("tasks.json"));
         QVERIFY(competing.saveEntry({}, "Competing entry", backend.selectedDate(), "12:00"));
         const auto buttonFitsDialog = [](QQuickItem *button, QObject *dialog) {

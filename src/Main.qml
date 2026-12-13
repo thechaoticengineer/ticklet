@@ -59,6 +59,11 @@ ApplicationWindow {
         return false
     }
 
+    function focusNearTask(index) {
+        if (!focusTask(index, 1) && !focusTask(index, -1))
+            taskInput.forceActiveFocus()
+    }
+
     function estimateText(minutes, block) {
         const full = Math.floor(minutes / block)
         const rest = minutes % block
@@ -667,19 +672,21 @@ ApplicationWindow {
         id: editor
         objectName: "editor"
         anchors.centerIn: Overlay.overlay
-        title: entry ? (itemId ? qsTr("Edit entry") : qsTr("Add entry")) : qsTr("Edit task")
+        title: entry ? (original.id ? qsTr("Edit entry") : qsTr("Add entry")) : qsTr("Edit task")
         modal: true
         width: 356
         Material.roundedScale: theme.radius
         background: Rectangle { color: theme.background; border.color: win.lineColor; radius: theme.radius }
 
         property bool entry: false
-        property string itemId: ""
+        property var original: ({})
+        property int movedSlot: 0
         property string problem: ""
 
         function edit(item, scheduled) {
             entry = scheduled
-            itemId = item.id || ""
+            original = item
+            movedSlot = 0
             titleField.text = item.title || ""
             dateField.text = item.date || backend.selectedDate
             timeField.text = item.time || ""
@@ -704,16 +711,23 @@ ApplicationWindow {
                 }
             }
             const saved = entry
-                ? backend.saveEntry(itemId, titleField.text, dateField.text, timeField.text)
-                : backend.editTask(itemId, titleField.text, dateField.text, minutes)
-            if (saved)
+                ? backend.saveEntry(original.id || "", titleField.text, dateField.text, timeField.text)
+                : backend.editTask(original.id, titleField.text, dateField.text, minutes)
+            if (saved) {
+                if (!entry && dateField.text.trim() !== original.date)
+                    movedSlot = original.slot
                 close()
-            else
+            } else {
                 problem = backend.error
+            }
         }
 
         onOpened: titleField.forceActiveFocus()
-        onClosed: backend.clearInputError()
+        onClosed: {
+            backend.clearInputError()
+            if (movedSlot > 0)
+                win.focusNearTask(movedSlot - 1)
+        }
 
         contentItem: ColumnLayout {
             spacing: 8
@@ -802,11 +816,8 @@ ApplicationWindow {
         }
 
         onClosed: {
-            if (deletedSlot > 0) {
-                const index = deletedSlot - 1
-                if (!win.focusTask(index, 1) && !win.focusTask(index, -1))
-                    taskInput.forceActiveFocus()
-            }
+            if (deletedSlot > 0)
+                win.focusNearTask(deletedSlot - 1)
         }
 
         contentItem: ColumnLayout {
