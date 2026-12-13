@@ -285,6 +285,48 @@ private slots:
         QCOMPARE(withoutPriorities.topPriorityCount(), 0);
     }
 
+    void templatesCopyWorkAndRespectTheDailyLimit() {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("tasks.json");
+        Backend backend(path);
+        QVERIFY(backend.selectDate("2027-01-03"));
+        QVERIFY(backend.addTask("Writing"));
+        QVERIFY(backend.addTask("Reading"));
+        const QString writing = backend.tasks().first().toMap().value("id").toString();
+        QVERIFY(backend.editTask(writing, "Writing", "2027-01-03", 90));
+        QVERIFY(backend.toggleTask(writing));
+        QVERIFY(backend.moveTask(writing, 3));
+        QVERIFY(backend.saveEntry({}, "Source appointment", "2027-01-03", "10:00"));
+        QVERIFY(backend.saveTemplate({}, "Deep work"));
+        const QString id = backend.workTemplates().first().toMap().value("id").toString();
+
+        QVERIFY(backend.selectDate("2027-01-04"));
+        QVERIFY(backend.addTask("Already booked"));
+        QVERIFY(backend.saveEntry({}, "Target appointment", "2027-01-04", "11:00"));
+        QVERIFY(backend.setSettings(50, 1, 1));
+        QVERIFY(!backend.loadTemplate(id, true));
+        QCOMPARE(backend.tasks().first().toMap().value("title").toString(), "Already booked");
+        QVERIFY(backend.setSettings(50, 2, 1));
+        QVERIFY(!backend.loadTemplate(id, false));
+        QVERIFY(backend.loadTemplate(id, true));
+        QCOMPARE(backend.tasks().first().toMap().value("title").toString(), "Reading");
+        const auto copiedWriting = backend.tasks().at(1).toMap();
+        QCOMPARE(copiedWriting.value("title").toString(), "Writing");
+        QCOMPARE(copiedWriting.value("minutes").toInt(), 90);
+        QVERIFY(!copiedWriting.value("done").toBool());
+        QVERIFY(copiedWriting.value("id").toString() != writing);
+        QCOMPARE(backend.schedule().size(), 1);
+        QCOMPARE(backend.schedule().first().toMap().value("title").toString(), "Target appointment");
+        QVERIFY(!backend.startCustomDay(false));
+        QVERIFY(backend.startCustomDay(true));
+
+        Backend reopened(path);
+        QVERIFY(reopened.selectDate("2027-01-04"));
+        QCOMPARE(reopened.workTemplates().first().toMap().value("name").toString(), "Deep work");
+        QVERIFY(reopened.tasks().first().toMap().isEmpty());
+        QCOMPARE(reopened.schedule().size(), 1);
+    }
+
     void protectsUnreadableAndNewerData() {
         QTemporaryDir dir;
         const QString path = dir.filePath("tasks.json");
@@ -561,6 +603,82 @@ private slots:
             }
         }
         QVERIFY2(problems.isEmpty(), qPrintable(problems.join('\n')));
+    }
+
+    void managesTemplatesAndDayOverridesInTheWindow() {
+        QTemporaryDir dir;
+        Translator translator(dir.path() + "/language");
+        QCoreApplication::installTranslator(&translator);
+        Theme theme(dir.path());
+        Backend backend(dir.filePath("tasks.json"));
+        QVERIFY(backend.selectDate("2027-01-03"));
+        QVERIFY(backend.addTask("Writing"));
+        QVERIFY(backend.saveEntry({}, "Appointment", "2027-01-03", "10:00"));
+
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const auto &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        window->resize(790, 500);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+        window->requestActivate();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+
+        auto *openTemplates = item(window->contentItem(), "templatesButton");
+        auto *dialog = window->findChild<QObject *>("templates");
+        QVERIFY(openTemplates && dialog);
+        click(window, openTemplates);
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        auto *name = item(window->contentItem(), "templateName");
+        auto *save = item(window->contentItem(), "saveTemplate");
+        QVERIFY(name && save);
+        name->setProperty("text", "Writing day");
+        click(window, save);
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QCOMPARE(backend.workTemplates().first().toMap().value("name").toString(), "Writing day");
+
+        QVERIFY(backend.addTask("Reading"));
+        click(window, openTemplates);
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        auto *useTemplate = item(window->contentItem(), "loadTemplate");
+        auto *replacement = dialog->findChild<QObject *>("replaceTemplateDay");
+        QVERIFY(useTemplate && replacement);
+        click(window, useTemplate);
+        QTRY_VERIFY(replacement->property("opened").toBool());
+        auto *cancel = item(window->contentItem(), "cancelTemplateReplacement");
+        auto *confirm = item(window->contentItem(), "confirmTemplateReplacement");
+        QVERIFY(cancel && confirm);
+        click(window, cancel);
+        QTRY_VERIFY(!replacement->property("visible").toBool());
+        QCOMPARE(backend.tasks().at(1).toMap().value("title").toString(), "Reading");
+
+        click(window, useTemplate);
+        QTRY_VERIFY(replacement->property("opened").toBool());
+        click(window, confirm);
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QCOMPARE(backend.tasks().first().toMap().value("title").toString(), "Writing");
+        QVERIFY(backend.tasks().at(1).toMap().isEmpty());
+
+        click(window, openTemplates);
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        auto *custom = item(window->contentItem(), "customDay");
+        QVERIFY(custom);
+        click(window, custom);
+        QTRY_VERIFY(replacement->property("opened").toBool());
+        click(window, confirm);
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QVERIFY(backend.tasks().first().toMap().isEmpty());
+        QCOMPARE(backend.schedule().first().toMap().value("title").toString(), "Appointment");
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
     }
 
     void windowLoadsAndAnswersTheKeyboard() {

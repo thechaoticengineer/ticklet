@@ -53,7 +53,7 @@ QVariantMap Backend::viewOf(const Item &item) {
 
 QVariantList Backend::tasks() const {
     QVariantList rows(dailyTaskLimit(), QVariantMap{});
-    for (const Item &item : m_items) {
+    for (const Item &item : m_state.items) {
         if (item.date != m_day || item.slot == 0)
             continue;
         // Keep occupied slots above a lowered limit at their saved numbers.
@@ -66,7 +66,7 @@ QVariantList Backend::tasks() const {
 
 QVariantList Backend::schedule() const {
     QList<Item> entries;
-    for (const Item &item : m_items)
+    for (const Item &item : m_state.items)
         if (item.date == m_day && item.slot == 0)
             entries.append(item);
 
@@ -75,6 +75,13 @@ QVariantList Backend::schedule() const {
     for (const Item &entry : entries)
         rows.append(viewOf(entry));
     return rows;
+}
+
+QVariantList Backend::workTemplates() const {
+    QVariantList result;
+    for (const WorkTemplate &workTemplate : m_state.templates)
+        result.append(QVariantMap{{"id", workTemplate.id}, {"name", workTemplate.name}});
+    return result;
 }
 
 bool Backend::selectDate(const QString &date) {
@@ -116,16 +123,16 @@ int Backend::freeSlot(const QList<Item> &items, QDate day) const {
 bool Backend::addTask(const QString &title) {
     if (title.trimmed().isEmpty())
         return fail(tr("Enter a task title."));
-    const int slot = freeSlot(m_items, m_day);
+    const int slot = freeSlot(m_state.items, m_day);
     if (slot == 0)
         return fail(tr("This day has reached its work task limit (%1).").arg(dailyTaskLimit()));
-    auto items = m_items;
+    auto items = m_state.items;
     items.append(Item{newId(), title.trimmed(), m_day, {}, slot});
     return save(std::move(items));
 }
 
 bool Backend::toggleTask(const QString &id) {
-    auto items = m_items;
+    auto items = m_state.items;
     auto item = std::find_if(items.begin(), items.end(), withId(id));
     if (item == items.end() || item->slot == 0)
         return false;
@@ -141,7 +148,7 @@ bool Backend::editTask(const QString &id, const QString &title, const QString &d
         return fail(tr("Enter a date in YYYY-MM-DD format."));
     if (minutes < 0 || minutes > 1440)
         return fail(tr("Enter a duration between 0 and 1440 minutes."));
-    auto items = m_items;
+    auto items = m_state.items;
     auto item = std::find_if(items.begin(), items.end(), withId(id));
     if (item == items.end() || item->slot == 0)
         return false;
@@ -158,7 +165,7 @@ bool Backend::editTask(const QString &id, const QString &title, const QString &d
 }
 
 bool Backend::moveTask(const QString &id, int slot) {
-    auto items = m_items;
+    auto items = m_state.items;
     auto item = std::find_if(items.begin(), items.end(), withId(id));
     if (item == items.end() || item->slot == 0 || slot < 1 || slot > maxTaskLimit)
         return false;
@@ -183,7 +190,7 @@ bool Backend::saveEntry(const QString &id, const QString &title, const QString &
         return fail(tr("Enter a date in YYYY-MM-DD format."));
     if (!at.isValid())
         return fail(tr("Enter a time in HH:MM format."));
-    auto items = m_items;
+    auto items = m_state.items;
     if (id.isEmpty()) {
         items.append(Item{newId(), title.trimmed(), day, at});
     } else {
@@ -198,10 +205,78 @@ bool Backend::saveEntry(const QString &id, const QString &title, const QString &
 }
 
 bool Backend::removeItem(const QString &id) {
-    auto items = m_items;
+    auto items = m_state.items;
     if (items.removeIf(withId(id)) == 0)
         return false;
     return save(std::move(items));
+}
+
+bool Backend::saveTemplate(const QString &id, const QString &name) {
+    const QString title = name.trimmed();
+    if (title.isEmpty())
+        return fail(tr("Enter a template name."));
+    const QString foldedTitle = title.toCaseFolded();
+    if (std::any_of(m_state.templates.cbegin(), m_state.templates.cend(), [&](const WorkTemplate &other) {
+            return other.id != id && other.name.toCaseFolded() == foldedTitle;
+        }))
+        return fail(tr("A template with this name already exists."));
+
+    State next = m_state;
+    if (id.isEmpty()) {
+        QList<Item> work;
+        for (const Item &item : m_state.items)
+            if (item.date == m_day && item.slot > 0)
+                work.append(item);
+        if (work.isEmpty())
+            return fail(tr("Add work tasks to this day before saving it as a template."));
+
+        std::sort(work.begin(), work.end(), [](const Item &a, const Item &b) { return a.slot < b.slot; });
+        QList<TemplateTask> tasks;
+        for (const Item &item : work)
+            tasks.append({item.title, item.minutes});
+        next.templates.append({newId(), title, std::move(tasks)});
+    } else {
+        auto current = std::find_if(next.templates.begin(), next.templates.end(), withId(id));
+        if (current == next.templates.end())
+            return fail(tr("Choose a saved template."));
+        current->name = title;
+    }
+
+    return save(std::move(next), true);
+}
+
+bool Backend::hasWorkTasks() const {
+    return std::any_of(m_state.items.cbegin(), m_state.items.cend(), [this](const Item &item) {
+        return item.date == m_day && item.slot > 0;
+    });
+}
+
+bool Backend::saveDayFromTemplate(const QList<TemplateTask> &tasks, bool replace) {
+    if (tasks.size() > dailyTaskLimit())
+        return fail(tr("This template has %1 work tasks. The daily limit is %2.")
+                        .arg(tasks.size()).arg(dailyTaskLimit()));
+    if (!replace && hasWorkTasks())
+        return fail(tr("Confirm replacing the work tasks for this date."));
+
+    State next = m_state;
+    if (replace)
+        next.items.removeIf([this](const Item &item) { return item.date == m_day && item.slot > 0; });
+    int slot = 1;
+    for (const TemplateTask &task : tasks)
+        next.items.append({newId(), task.title, m_day, {}, slot++, task.minutes});
+    next.preparedDays.insert(m_day);
+    return save(std::move(next));
+}
+
+bool Backend::loadTemplate(const QString &id, bool replace) {
+    const auto workTemplate = std::find_if(m_state.templates.cbegin(), m_state.templates.cend(), withId(id));
+    if (workTemplate == m_state.templates.cend())
+        return fail(tr("Choose a saved template."));
+    return saveDayFromTemplate(workTemplate->tasks, replace);
+}
+
+bool Backend::startCustomDay(bool replace) {
+    return saveDayFromTemplate({}, replace);
 }
 
 bool Backend::setSettings(int blockMinutes, int dailyTaskLimit, int topPriorityCount) {
@@ -211,14 +286,48 @@ bool Backend::setSettings(int blockMinutes, int dailyTaskLimit, int topPriorityC
         return fail(tr("Enter a daily task limit between 1 and %1.").arg(maxTaskLimit));
     if (topPriorityCount < 0)
         return fail(tr("Enter zero or more top priorities."));
-    return save(m_items, {blockMinutes, dailyTaskLimit, std::min(topPriorityCount, dailyTaskLimit)});
+    State next = m_state;
+    next.settings = {blockMinutes, dailyTaskLimit, std::min(topPriorityCount, dailyTaskLimit)};
+    return save(std::move(next));
 }
 
 bool Backend::startFocus(const QString &id) {
-    const auto item = std::find_if(m_items.cbegin(), m_items.cend(), withId(id));
-    if (item == m_items.cend() || item->slot == 0 || item->done)
+    const auto item = std::find_if(m_state.items.cbegin(), m_state.items.cend(), withId(id));
+    if (item == m_state.items.cend() || item->slot == 0 || item->done)
         return false;
     return m_focusTimer.start(item->title, item->minutes * 60, blockMinutes() * 60);
+}
+
+bool Backend::readTemplates(const QJsonValue &value, QList<WorkTemplate> &templates) {
+    if (value.isUndefined())
+        return true;
+    if (!value.isArray())
+        return false;
+
+    QSet<QString> ids;
+    QSet<QString> names;
+    for (const QJsonValue &entry : value.toArray()) {
+        const auto row = entry.toObject();
+        const auto tasks = row.value("tasks").toArray();
+        WorkTemplate workTemplate{row.value("id").toString(), row.value("name").toString().trimmed(), {}};
+        const QString name = workTemplate.name.toCaseFolded();
+        if (workTemplate.id.isEmpty() || ids.contains(workTemplate.id) || name.isEmpty() || names.contains(name)
+            || tasks.isEmpty() || tasks.size() > maxTaskLimit)
+            return false;
+        ids.insert(workTemplate.id);
+        names.insert(name);
+
+        for (const QJsonValue &taskValue : tasks) {
+            const auto task = taskValue.toObject();
+            const QString title = task.value("title").toString().trimmed();
+            const int minutes = task.value("minutes").toInt(-1);
+            if (title.isEmpty() || minutes < 0 || minutes > 1440)
+                return false;
+            workTemplate.tasks.append({title, minutes});
+        }
+        templates.append(std::move(workTemplate));
+    }
+    return true;
 }
 
 void Backend::load() {
@@ -242,7 +351,8 @@ void Backend::load() {
         return;
     }
 
-    Settings settings;
+    State next;
+    Settings &settings = next.settings;
     if (root.contains("blockMinutes"))
         settings.blockMinutes = root.value("blockMinutes").toInt(-1);
     if (root.contains("dailyTaskLimit"))
@@ -258,7 +368,6 @@ void Backend::load() {
 
     QSet<QString> ids;
     QHash<QDate, QSet<int>> occupied;
-    QList<Item> items;
     for (const QJsonValue &value : root.value("items").toArray()) {
         const auto row = value.toObject();
         Item item{row.value("id").toString(), row.value("title").toString(),
@@ -273,19 +382,37 @@ void Backend::load() {
         }
         ids.insert(item.id);
         occupied[item.date].insert(item.slot);
-        items.append(std::move(item));
+        if (item.slot > 0)
+            next.preparedDays.insert(item.date);
+        next.items.append(std::move(item));
     }
 
-    m_items = std::move(items);
-    m_settings = settings;
+    const auto preparedDays = root.value("preparedDays");
+    if ((!preparedDays.isUndefined() && !preparedDays.isArray())
+        || !readTemplates(root.value("templates"), next.templates)) {
+        invalid();
+        return;
+    }
+    for (const QJsonValue &value : preparedDays.toArray()) {
+        const QDate day = parseDate(value.toString());
+        if (!day.isValid()) {
+            invalid();
+            return;
+        }
+        next.preparedDays.insert(day);
+    }
+
+    m_state = std::move(next);
     m_loadFailed = false;
 }
 
 bool Backend::save(QList<Item> items) {
-    return save(std::move(items), m_settings);
+    State next = m_state;
+    next.items = std::move(items);
+    return save(std::move(next));
 }
 
-bool Backend::save(QList<Item> items, Settings settings) {
+bool Backend::save(State next, bool templatesUpdated) {
     if (m_loadFailed)
         return fail(tr("Could not read the saved planner. The file was kept intact."), ErrorKind::Storage);
     const QString saveError = tr("Could not save your changes.");
@@ -308,23 +435,41 @@ bool Backend::save(QList<Item> items, Settings settings) {
     existing.close();
 
     QJsonArray rows;
-    for (const Item &item : items)
+    for (const Item &item : next.items) {
         rows.append(QJsonObject::fromVariantMap(viewOf(item)));
+        if (item.slot > 0)
+            next.preparedDays.insert(item.date);
+    }
+    QJsonArray templates;
+    for (const WorkTemplate &workTemplate : next.templates) {
+        QJsonArray tasks;
+        for (const TemplateTask &task : workTemplate.tasks)
+            tasks.append(QJsonObject{{"title", task.title}, {"minutes", task.minutes}});
+        templates.append(QJsonObject{{"id", workTemplate.id}, {"name", workTemplate.name},
+                                     {"weekdays", QJsonArray{}}, {"tasks", tasks}});
+    }
+    auto dates = next.preparedDays.values();
+    std::sort(dates.begin(), dates.end());
+    QJsonArray preparedDays;
+    for (const QDate &day : dates)
+        preparedDays.append(day.toString(Qt::ISODate));
+    const Settings &settings = next.settings;
     const QByteArray bytes = QJsonDocument(QJsonObject{{"version", 1}, {"items", rows},
                                                      {"blockMinutes", settings.blockMinutes},
                                                      {"dailyTaskLimit", settings.dailyTaskLimit},
-                                                     {"topPriorityCount", settings.topPriorityCount}}).toJson();
+                                                     {"topPriorityCount", settings.topPriorityCount},
+                                                     {"templates", templates},
+                                                     {"preparedDays", preparedDays}}).toJson();
     QSaveFile file(m_path);
     file.setDirectWriteFallback(false);
     if (!file.open(QIODevice::WriteOnly) || file.write(bytes) != bytes.size() || !file.commit())
         return fail(saveError, ErrorKind::Storage);
 
     m_savedBytes = bytes;
-    m_items = std::move(items);
-    const bool settingsUpdated = m_settings.blockMinutes != settings.blockMinutes
-        || m_settings.dailyTaskLimit != settings.dailyTaskLimit
-        || m_settings.topPriorityCount != settings.topPriorityCount;
-    m_settings = settings;
+    const bool settingsUpdated = m_state.settings.blockMinutes != settings.blockMinutes
+        || m_state.settings.dailyTaskLimit != settings.dailyTaskLimit
+        || m_state.settings.topPriorityCount != settings.topPriorityCount;
+    m_state = std::move(next);
     if (!error().isEmpty()) {
         m_inputError.clear();
         m_storageError.clear();
@@ -333,6 +478,8 @@ bool Backend::save(QList<Item> items, Settings settings) {
     emit dayChanged();
     if (settingsUpdated)
         emit settingsChanged();
+    if (templatesUpdated)
+        emit templatesChanged();
     return true;
 }
 

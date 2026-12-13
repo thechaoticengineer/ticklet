@@ -15,10 +15,11 @@ Ticklet opens on today with the quick-add field focused.
 - **Work list** — Quick-add fills the first free slot on the selected day. Reorder tasks to change their priorities. Checking or unchecking a task keeps it in its numbered slot. Deleting a task or moving it to another date frees that slot.
 - **Daily limits** — In **Settings**, choose from **1 to 99** work tasks per day, with **7** as the default. Lowering the limit keeps every saved task in its numbered slot. A day accepts another work task once its saved count falls below the limit.
 - **Top priorities** — Ticklet highlights the first **3** slots by default. In **Settings**, choose how many to highlight, from **0** through the daily work task limit. Lowering the daily limit also caps the highlighted count.
+- **Templates** — Save the current work list as a named template with its task order and estimates. Use **Use for this date** to load a saved template or **Custom day** to start with an empty list. Replacing work tasks requires confirmation. Loaded tasks start unchecked.
 - **Scheduled entries** — Pick a date and time for an entry such as **Dentist appointment** on January 14 at **10:30**. These entries appear by time on the selected day and are outside the work task limit. The date picker and **Today** button switch both lists together.
 - **Work estimates** — A work task can have an estimated duration. Set the work block length in **Settings**, with **50 minutes** as the default. A **90-minute** estimate at that setting is **1.8 blocks**. Show it as one 50-minute block and a final 40-minute block.
 - **Timer** — Start the timer from a work task. It counts down one work block, using the remaining estimate when that is shorter. Pause and resume the countdown, then start the next block when ready. A task without an estimate uses the configured block length.
-- Tasks, scheduled entries, and settings save automatically on this machine. When a save fails, Ticklet shows the error and keeps the previous saved data intact.
+- Tasks, scheduled entries, templates, and settings save on this machine. When a save fails, Ticklet shows the error and keeps the previous saved data intact.
 - Ticklet opens from the Omarchy app launcher and follows the current desktop theme, including live switches between light and dark.
 
 | Key | Action |

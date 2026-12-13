@@ -25,7 +25,7 @@ ApplicationWindow {
     readonly property color priorityColor: Qt.tint(theme.background, Qt.alpha(theme.accent, 0.13))
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
     readonly property date day: isoDate(backend.selectedDate)
-    readonly property bool modalOpen: calendar.opened || editor.opened || deletion.opened || settings.opened || help.opened
+    readonly property bool modalOpen: calendar.opened || editor.opened || deletion.opened || settings.opened || templates.opened || help.opened
     readonly property var timer: backend.focusTimer
     readonly property bool timerBusy: timer.running || timer.paused || timer.betweenBlocks
     readonly property var dayTasks: backend.tasks
@@ -248,6 +248,11 @@ ApplicationWindow {
                                 verticalAlignment: Text.AlignVCenter
                             }
                             onClicked: win.addTask()
+                        }
+                        Button {
+                            objectName: "templatesButton"
+                            text: qsTr("Templates")
+                            onClicked: templates.open()
                         }
                     }
 
@@ -895,6 +900,11 @@ ApplicationWindow {
                 }
             }
         }
+    }
+
+    TemplatesDialog {
+        id: templates
+        rightToLeft: win.rightToLeft
     }
 
     Dialog {

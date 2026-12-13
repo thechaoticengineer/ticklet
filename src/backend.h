@@ -2,17 +2,21 @@
 
 #include <QDate>
 #include <QObject>
+#include <QSet>
 #include <QTime>
 #include <QVariant>
 #include <optional>
 
 #include "focustimer.h"
 
+class QJsonValue;
+
 class Backend : public QObject {
     Q_OBJECT
     Q_PROPERTY(QString selectedDate READ selectedDate NOTIFY dayChanged)
     Q_PROPERTY(QVariantList tasks READ tasks NOTIFY dayChanged)
     Q_PROPERTY(QVariantList schedule READ schedule NOTIFY dayChanged)
+    Q_PROPERTY(QVariantList workTemplates READ workTemplates NOTIFY templatesChanged)
     Q_PROPERTY(int blockMinutes READ blockMinutes NOTIFY settingsChanged)
     Q_PROPERTY(int dailyTaskLimit READ dailyTaskLimit NOTIFY settingsChanged)
     Q_PROPERTY(int topPriorityCount READ topPriorityCount NOTIFY settingsChanged)
@@ -26,9 +30,10 @@ public:
     QString selectedDate() const;
     QVariantList tasks() const;
     QVariantList schedule() const;
-    int blockMinutes() const { return m_settings.blockMinutes; }
-    int dailyTaskLimit() const { return m_settings.dailyTaskLimit; }
-    int topPriorityCount() const { return m_settings.topPriorityCount; }
+    QVariantList workTemplates() const;
+    int blockMinutes() const { return m_state.settings.blockMinutes; }
+    int dailyTaskLimit() const { return m_state.settings.dailyTaskLimit; }
+    int topPriorityCount() const { return m_state.settings.topPriorityCount; }
     int maximumTaskLimit() const { return maxTaskLimit; }
     FocusTimer *focusTimer() { return &m_focusTimer; }
     QString error() const { return m_inputError.isEmpty() ? m_storageError : m_inputError; }
@@ -42,6 +47,9 @@ public:
     Q_INVOKABLE bool moveTask(const QString &id, int slot);
     Q_INVOKABLE bool saveEntry(const QString &id, const QString &title, const QString &date, const QString &time);
     Q_INVOKABLE bool removeItem(const QString &id);
+    Q_INVOKABLE bool saveTemplate(const QString &id, const QString &name);
+    Q_INVOKABLE bool loadTemplate(const QString &id, bool replace);
+    Q_INVOKABLE bool startCustomDay(bool replace);
     Q_INVOKABLE bool setSettings(int blockMinutes, int dailyTaskLimit, int topPriorityCount);
     Q_INVOKABLE bool startFocus(const QString &id);
     Q_INVOKABLE void clearInputError();
@@ -50,6 +58,7 @@ signals:
     void dayChanged();
     void errorChanged();
     void settingsChanged();
+    void templatesChanged();
 
 private:
     enum class ErrorKind { Input, Storage };
@@ -70,20 +79,40 @@ private:
         int topPriorityCount = 3;
     };
 
+    struct TemplateTask {
+        QString title;
+        int minutes = 0;
+    };
+
+    struct WorkTemplate {
+        QString id;
+        QString name;
+        QList<TemplateTask> tasks;
+    };
+
+    struct State {
+        QList<Item> items;
+        Settings settings;
+        QList<WorkTemplate> templates;
+        QSet<QDate> preparedDays;
+    };
+
     static constexpr int maxTaskLimit = 99;
 
     int freeSlot(const QList<Item> &items, QDate day) const;
+    bool hasWorkTasks() const;
+    bool saveDayFromTemplate(const QList<TemplateTask> &tasks, bool replace);
+    static bool readTemplates(const QJsonValue &value, QList<WorkTemplate> &templates);
     static QVariantMap viewOf(const Item &item);
     void load();
     bool save(QList<Item> items);
-    bool save(QList<Item> items, Settings settings);
+    bool save(State state, bool templatesChanged = false);
     bool fail(const QString &message, ErrorKind kind = ErrorKind::Input);
 
     QString m_path;
     QDate m_day = QDate::currentDate();
-    QList<Item> m_items;
+    State m_state;
     FocusTimer m_focusTimer;
-    Settings m_settings;
     std::optional<QByteArray> m_savedBytes;
     QString m_inputError;
     QString m_storageError;
