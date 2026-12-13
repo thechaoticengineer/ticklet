@@ -302,6 +302,66 @@ private slots:
         QCOMPARE(reopened.tasks(), prepared);
     }
 
+    void appliesTemplateChangesToFutureDatesByChoice() {
+        QTemporaryDir dir;
+        const QString path = dir.filePath("tasks.json");
+        Backend backend(path);
+        const QDate today = QDate::currentDate();
+        const auto date = [&](int offset) { return today.addDays(offset).toString(Qt::ISODate); };
+        const QList<int> weekdays{today.dayOfWeek()};
+        const QVariantMap oldTask{{"title", "Previous template"}, {"minutes", 0}};
+        const QVariantMap newTask{{"title", "New template"}, {"minutes", 50}};
+        const QVariantMap revisedTask{{"title", "Revised template"}, {"minutes", 25}};
+        QVERIFY(backend.saveTemplate({}, "Previous", weekdays, {oldTask}));
+        QVERIFY(backend.selectDate(date(-7)));
+        const QVariantList pastTasks = backend.tasks();
+        QVERIFY(backend.selectDate(date(0)));
+        const QVariantList todayTasks = backend.tasks();
+        QVERIFY(backend.selectDate(date(7)));
+        QVERIFY(backend.toggleTask(backend.tasks().first().toMap().value("id").toString()));
+        QVERIFY(backend.addTask("Manual task"));
+        QVERIFY(backend.saveEntry({}, "Appointment", date(7), "11:00"));
+        const QVariantList occupiedTasks = backend.tasks();
+        const QVariantList appointment = backend.schedule();
+        QVERIFY(backend.selectDate(date(14)));
+        QVERIFY(backend.startCustomDay(true));
+        QVERIFY(backend.selectDate(date(8)));
+        QVERIFY(backend.addTask("Different weekday"));
+        const QVariantList otherTasks = backend.tasks();
+
+        QCOMPARE(backend.templateOverrideDates({}, "New", weekdays, {newTask}).toStringList(),
+                 QStringList({date(7)}));
+        QVERIFY(backend.saveTemplate({}, "New", weekdays, {newTask}, false));
+        const QString id = backend.workTemplates().last().toMap().value("id").toString();
+        QVERIFY(backend.selectDate(date(7)));
+        QCOMPARE(backend.tasks(), occupiedTasks);
+        QVERIFY(backend.selectDate(date(14)));
+        QCOMPARE(backend.templateTasksFromSelectedDate(), QVariantList({newTask}));
+        QCOMPARE(backend.templateOverrideDates(id, "Renamed", weekdays, {newTask}).toStringList(), QStringList());
+        QCOMPARE(backend.templateOverrideDates(id, "Revised", weekdays, {revisedTask}).toStringList(),
+                 QStringList({date(7), date(14)}));
+
+        QVERIFY(backend.setSettings(50, 1, 1));
+        QVERIFY(!backend.saveTemplate(id, "Too many", weekdays, {newTask, revisedTask}, true));
+        QCOMPARE(backend.templateTasksFromSelectedDate(), QVariantList({newTask}));
+        QVERIFY(backend.saveTemplate(id, "Revised", weekdays, {revisedTask}, true));
+        Backend reopened(path);
+        QVERIFY(reopened.selectDate(date(7)));
+        QCOMPARE(reopened.templateTasksFromSelectedDate(), QVariantList({revisedTask}));
+        QVERIFY(!reopened.tasks().first().toMap().value("done").toBool());
+        QCOMPARE(reopened.schedule(), appointment);
+        for (const int offset : {14, 21}) {
+            QVERIFY(reopened.selectDate(date(offset)));
+            QCOMPARE(reopened.templateTasksFromSelectedDate(), QVariantList({revisedTask}));
+        }
+        QVERIFY(reopened.selectDate(date(-7)));
+        QCOMPARE(reopened.tasks().first(), pastTasks.first());
+        QVERIFY(reopened.selectDate(date(0)));
+        QCOMPARE(reopened.tasks().first(), todayTasks.first());
+        QVERIFY(reopened.selectDate(date(8)));
+        QCOMPARE(reopened.tasks().first(), otherTasks.first());
+    }
+
     void templatesRespectLimitsAndPreparedDates() {
         QTemporaryDir dir;
         const QString path = dir.filePath("tasks.json");

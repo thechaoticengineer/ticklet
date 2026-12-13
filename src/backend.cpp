@@ -230,57 +230,119 @@ QVariantList Backend::templateTasksFromSelectedDate() const {
     return draft;
 }
 
-bool Backend::saveTemplate(const QString &id, const QString &name, const QList<int> &weekdays,
-                           const QVariantList &draftTasks) {
+std::optional<Backend::WorkTemplate> Backend::templateDraft(const QString &id, const QString &name,
+                                                            const QList<int> &weekdays,
+                                                            const QVariantList &draftTasks) {
+    const auto invalid = [this](const QString &message) {
+        fail(message);
+        return std::nullopt;
+    };
     const QString title = name.trimmed();
     if (title.isEmpty())
-        return fail(tr("Enter a template name."));
+        return invalid(tr("Enter a template name."));
     const QString foldedTitle = title.toCaseFolded();
     if (std::any_of(m_state.templates.cbegin(), m_state.templates.cend(), [&](const WorkTemplate &other) {
             return other.id != id && other.name.toCaseFolded() == foldedTitle;
         }))
-        return fail(tr("A template with this name already exists."));
+        return invalid(tr("A template with this name already exists."));
+    if (!id.isEmpty() && std::none_of(m_state.templates.cbegin(), m_state.templates.cend(), withId(id)))
+        return invalid(tr("Choose a saved template."));
 
     QList<int> days = weekdays;
     std::sort(days.begin(), days.end());
     days.erase(std::unique(days.begin(), days.end()), days.end());
     if (!days.isEmpty() && (days.first() < 1 || days.last() > 7))
-        return fail(tr("Choose valid weekdays."));
+        return invalid(tr("Choose valid weekdays."));
 
     if (draftTasks.isEmpty())
-        return fail(tr("Add at least one task to the template."));
+        return invalid(tr("Add at least one task to the template."));
     if (draftTasks.size() > maxTaskLimit)
-        return fail(tr("A template can have at most %1 tasks.").arg(maxTaskLimit));
+        return invalid(tr("A template can have at most %1 tasks.").arg(maxTaskLimit));
     QList<TemplateTask> tasks;
     for (const QVariant &row : draftTasks) {
         const auto task = row.toMap();
         const QString taskTitle = task.value("title").toString().trimmed();
         if (taskTitle.isEmpty())
-            return fail(tr("Enter a task title."));
+            return invalid(tr("Enter a task title."));
         bool validMinutes = false;
         const double minutes = task.value("minutes").toDouble(&validMinutes);
         if (!validMinutes || !(minutes >= 0 && minutes <= 1440) || minutes != static_cast<int>(minutes))
-            return fail(tr("Enter a duration between 0 and 1440 minutes."));
+            return invalid(tr("Enter a duration between 0 and 1440 minutes."));
         tasks.append({taskTitle, static_cast<int>(minutes)});
     }
+    return WorkTemplate{id, title, std::move(days), std::move(tasks)};
+}
+
+QList<int> Backend::changedTemplateWeekdays(const WorkTemplate &draft) const {
+    auto days = draft.weekdays;
+    const auto current = std::find_if(m_state.templates.cbegin(), m_state.templates.cend(), withId(draft.id));
+    if (current != m_state.templates.cend() && current->tasks == draft.tasks)
+        days.removeIf([&](int day) { return current->weekdays.contains(day); });
+    return days;
+}
+
+QSet<QDate> Backend::futureWorkDates(const QList<int> &weekdays, QDate today) const {
+    QSet<QDate> dates;
+    for (const Item &item : m_state.items) {
+        if (item.slot > 0 && item.date > today && weekdays.contains(item.date.dayOfWeek()))
+            dates.insert(item.date);
+    }
+    return dates;
+}
+
+QVariant Backend::templateOverrideDates(const QString &id, const QString &name, const QList<int> &weekdays,
+                                        const QVariantList &draftTasks) {
+    const auto draft = templateDraft(id, name, weekdays, draftTasks);
+    if (!draft)
+        return {};
+    auto dates = futureWorkDates(changedTemplateWeekdays(*draft), QDate::currentDate()).values();
+    std::sort(dates.begin(), dates.end());
+    QStringList result;
+    for (const QDate &day : dates)
+        result.append(day.toString(Qt::ISODate));
+    return result;
+}
+
+bool Backend::saveTemplate(const QString &id, const QString &name, const QList<int> &weekdays,
+                           const QVariantList &draftTasks, bool replaceFuture) {
+    auto draft = templateDraft(id, name, weekdays, draftTasks);
+    if (!draft)
+        return false;
+
+    const QList<int> changedDays = changedTemplateWeekdays(*draft);
+    const QDate today = QDate::currentDate();
+    const auto occupied = futureWorkDates(changedDays, today);
+    if (replaceFuture && !occupied.isEmpty() && draft->tasks.size() > dailyTaskLimit())
+        return fail(tr("This template has %1 work tasks. The daily limit is %2.")
+                        .arg(draft->tasks.size()).arg(dailyTaskLimit()));
 
     State next = m_state;
-    const QString templateId = id.isEmpty() ? newId() : id;
-    if (id.isEmpty()) {
-        next.templates.append({templateId, title, days, std::move(tasks)});
-    } else {
-        auto current = std::find_if(next.templates.begin(), next.templates.end(), withId(id));
-        if (current == next.templates.end())
-            return fail(tr("Choose a saved template."));
-        current->name = title;
-        current->weekdays = days;
-        current->tasks = std::move(tasks);
+    if (replaceFuture && !occupied.isEmpty()) {
+        next.items.removeIf([&](const Item &item) { return item.slot > 0 && occupied.contains(item.date); });
+        for (const QDate &day : occupied)
+            addTemplateTasks(next, day, draft->tasks);
     }
 
+    // Future empty dates can follow the new assignment when opened.
+    next.preparedDays.removeIf([&](QDate day) {
+        return day > today && changedDays.contains(day.dayOfWeek()) && !occupied.contains(day);
+    });
+    if (m_day > today && changedDays.contains(m_day.dayOfWeek()) && !occupied.contains(m_day)
+        && draft->tasks.size() <= dailyTaskLimit())
+        addTemplateTasks(next, m_day, draft->tasks);
+
     // A weekday follows one template. Saving a new assignment moves that weekday.
-    for (WorkTemplate &workTemplate : next.templates)
-        if (workTemplate.id != templateId)
-            workTemplate.weekdays.removeIf([&](int day) { return days.contains(day); });
+    for (WorkTemplate &workTemplate : next.templates) {
+        if (workTemplate.id != id)
+            workTemplate.weekdays.removeIf([&](int day) { return draft->weekdays.contains(day); });
+    }
+    if (id.isEmpty()) {
+        draft->id = newId();
+        next.templates.append(std::move(*draft));
+    } else {
+        auto current = std::find_if(next.templates.begin(), next.templates.end(), withId(id));
+        *current = std::move(*draft);
+    }
     return save(std::move(next), true);
 }
 
@@ -288,6 +350,13 @@ bool Backend::hasWorkTasks() const {
     return std::any_of(m_state.items.cbegin(), m_state.items.cend(), [this](const Item &item) {
         return item.date == m_day && item.slot > 0;
     });
+}
+
+void Backend::addTemplateTasks(State &state, QDate day, const QList<TemplateTask> &tasks) {
+    int slot = 1;
+    for (const TemplateTask &task : tasks)
+        state.items.append({newId(), task.title, day, {}, slot++, task.minutes});
+    state.preparedDays.insert(day);
 }
 
 bool Backend::saveDayFromTemplate(const QList<TemplateTask> &tasks, bool replace) {
@@ -300,10 +369,7 @@ bool Backend::saveDayFromTemplate(const QList<TemplateTask> &tasks, bool replace
     State next = m_state;
     if (replace)
         next.items.removeIf([this](const Item &item) { return item.date == m_day && item.slot > 0; });
-    int slot = 1;
-    for (const TemplateTask &task : tasks)
-        next.items.append({newId(), task.title, m_day, {}, slot++, task.minutes});
-    next.preparedDays.insert(m_day);
+    addTemplateTasks(next, m_day, tasks);
     return save(std::move(next));
 }
 

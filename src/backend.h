@@ -48,8 +48,10 @@ public:
     Q_INVOKABLE bool saveEntry(const QString &id, const QString &title, const QString &date, const QString &time);
     Q_INVOKABLE bool removeItem(const QString &id);
     Q_INVOKABLE QVariantList templateTasksFromSelectedDate() const;
+    Q_INVOKABLE QVariant templateOverrideDates(const QString &id, const QString &name, const QList<int> &weekdays,
+                                               const QVariantList &draftTasks);
     Q_INVOKABLE bool saveTemplate(const QString &id, const QString &name, const QList<int> &weekdays,
-                                  const QVariantList &draftTasks);
+                                  const QVariantList &draftTasks, bool replaceFuture = false);
     Q_INVOKABLE bool loadTemplate(const QString &id, bool replace);
     Q_INVOKABLE bool startCustomDay(bool replace);
     Q_INVOKABLE bool setSettings(int blockMinutes, int dailyTaskLimit, int topPriorityCount);
@@ -84,6 +86,10 @@ private:
     struct TemplateTask {
         QString title;
         int minutes = 0;
+
+        bool operator==(const TemplateTask &other) const {
+            return title == other.title && minutes == other.minutes;
+        }
     };
 
     struct WorkTemplate {
@@ -103,6 +109,11 @@ private:
     static constexpr int maxTaskLimit = 99;
 
     int freeSlot(const QList<Item> &items, QDate day) const;
+    std::optional<WorkTemplate> templateDraft(const QString &id, const QString &name, const QList<int> &weekdays,
+                                               const QVariantList &draftTasks);
+    QList<int> changedTemplateWeekdays(const WorkTemplate &draft) const;
+    QSet<QDate> futureWorkDates(const QList<int> &weekdays, QDate today) const;
+    static void addTemplateTasks(State &state, QDate day, const QList<TemplateTask> &tasks);
     bool hasWorkTasks() const;
     bool saveDayFromTemplate(const QList<TemplateTask> &tasks, bool replace);
     bool applyWeeklyTemplate();
