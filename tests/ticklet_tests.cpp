@@ -748,6 +748,36 @@ private slots:
         QTRY_VERIFY(!deletion->property("visible").toBool());
         QCOMPARE(backend.tasks().first().toMap().value("id").toString(), firstId);
 
+        Backend competing(dir.filePath("tasks.json"));
+        QVERIFY(competing.saveEntry({}, "Competing entry", backend.selectedDate(), "12:00"));
+        const auto buttonFitsDialog = [](QQuickItem *button, QObject *dialog) {
+            const auto corner = button->mapToScene(QPointF(button->width(), button->height()));
+            return corner.x() <= dialog->property("x").toReal() + dialog->property("width").toReal()
+                && corner.y() <= dialog->property("y").toReal() + dialog->property("height").toReal();
+        };
+
+        click(window, addEntry);
+        QTRY_VERIFY(editor->property("opened").toBool());
+        title->setProperty("text", "Would save to an older planner");
+        time->setProperty("text", "10:00");
+        const qreal editorHeight = editor->property("height").toReal();
+        click(window, save);
+        QTRY_VERIFY(editor->property("height").toReal() > editorHeight);
+        QVERIFY(editor->property("opened").toBool());
+        QVERIFY(buttonFitsDialog(save, editor));
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!editor->property("visible").toBool());
+
+        QTest::keyClick(window, Qt::Key_Comma, Qt::ControlModifier);
+        QTRY_VERIFY(settings->property("opened").toBool());
+        const qreal settingsHeight = settings->property("height").toReal();
+        click(window, saveSettings);
+        QTRY_VERIFY(settings->property("height").toReal() > settingsHeight);
+        QVERIFY(settings->property("opened").toBool());
+        QVERIFY(buttonFitsDialog(saveSettings, settings));
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!settings->property("visible").toBool());
+
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);
     }

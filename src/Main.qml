@@ -697,7 +697,7 @@ ApplicationWindow {
         onOpened: titleField.forceActiveFocus()
         onClosed: backend.clearInputError()
 
-        ColumnLayout {
+        contentItem: ColumnLayout {
             spacing: 8
             LayoutMirroring.enabled: win.rightToLeft
             LayoutMirroring.childrenInherit: true
@@ -829,7 +829,7 @@ ApplicationWindow {
         }
         onClosed: backend.clearInputError()
 
-        ColumnLayout {
+        contentItem: ColumnLayout {
             LayoutMirroring.enabled: win.rightToLeft
             LayoutMirroring.childrenInherit: true
 
