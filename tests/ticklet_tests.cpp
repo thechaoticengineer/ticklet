@@ -689,12 +689,28 @@ private slots:
         auto *friday = item(window->contentItem(), "templateWeekday5");
         auto *save = item(window->contentItem(), "saveTemplate");
         QVERIFY(name && monday && friday && save);
-        name->setProperty("text", "Writing day");
+        auto *mondayLabel = monday->property("contentItem").value<QQuickItem *>();
+        QVERIFY(mondayLabel && mondayLabel->implicitHeight() > 0);
+        QVERIFY(mondayLabel->height() >= mondayLabel->implicitHeight());
+        name->setProperty("text", "Work plan January — Europe");
         click(window, monday);
         click(window, friday);
         click(window, save);
         QTRY_VERIFY(!dialog->property("visible").toBool());
         QCOMPARE(backend.workTemplates().first().toMap().value("weekdays").toList(), QVariantList({1, 5}));
+
+        click(window, openTemplates);
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        auto *assignment = item(window->contentItem(), "templateAssignment1");
+        QVERIFY(assignment);
+        monday->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_Space);
+        QCOMPARE(assignment->property("text").toString(), "Clears assignment to Work plan January — Europe");
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+        QCOMPARE(backend.workTemplates().first().toMap().value("weekdays").toList(), QVariantList({1, 5}));
+
+        QVERIFY(backend.saveTemplate({}, "Work plan January — Americas", {2}));
 
         QVERIFY(backend.addTask("Reading"));
         click(window, openTemplates);
@@ -706,28 +722,43 @@ private slots:
         QTest::keyClick(window, Qt::Key_Return);
         QTRY_COMPARE(picker->property("currentIndex").toInt(), 0);
         name->setProperty("text", "Writing and reading");
-        auto *assignment = item(window->contentItem(), "templateAssignment1");
-        QVERIFY(assignment);
-        QCOMPARE(assignment->property("text").toString(), "Assigned to Writing day");
-        click(window, monday);
-        QCOMPARE(assignment->property("text").toString(), "Replaces Writing day");
+        auto *tuesdayAssignment = item(window->contentItem(), "templateAssignment2");
+        auto *tuesday = item(window->contentItem(), "templateWeekday2");
+        QVERIFY(assignment && tuesdayAssignment && tuesday);
+        QCOMPARE(assignment->property("text").toString(), "Assigned to Work plan January — Europe");
+        monday->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_Space);
+        QTest::keyClick(window, Qt::Key_Tab);
+        QVERIFY(tuesday->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Space);
+        QCOMPARE(assignment->property("text").toString(), "Replaces Work plan January — Europe");
+        QCOMPARE(tuesdayAssignment->property("text").toString(), "Replaces Work plan January — Americas");
+        QVERIFY(!assignment->property("truncated").toBool());
+        QVERIFY(!tuesdayAssignment->property("truncated").toBool());
         click(window, save);
         QTRY_VERIFY(!dialog->property("visible").toBool());
         QCOMPARE(backend.workTemplates().first().toMap().value("weekdays").toList(), QVariantList({5}));
-        QCOMPARE(backend.workTemplates().last().toMap().value("weekdays").toList(), QVariantList({1}));
+        QVERIFY(backend.workTemplates().at(1).toMap().value("weekdays").toList().isEmpty());
+        QCOMPARE(backend.workTemplates().last().toMap().value("weekdays").toList(), QVariantList({1, 2}));
 
         click(window, openTemplates);
         QTRY_VERIFY(dialog->property("opened").toBool());
         auto *useTemplate = item(window->contentItem(), "loadTemplate");
         auto *replacement = dialog->findChild<QObject *>("replaceTemplateDay");
         QVERIFY(useTemplate && replacement);
-        click(window, useTemplate);
+        const qreal contentRight = dialog->property("x").toReal() + dialog->property("width").toReal()
+            - dialog->property("rightPadding").toReal();
+        QTRY_VERIFY(picker->mapToScene(QPointF(picker->width(), 0)).x() <= contentRight + 0.5);
+        useTemplate->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_Space);
         QTRY_VERIFY(replacement->property("opened").toBool());
-        auto *cancel = item(window->contentItem(), "cancelTemplateReplacement");
         auto *confirm = item(window->contentItem(), "confirmTemplateReplacement");
-        QVERIFY(cancel && confirm);
-        click(window, cancel);
+        QVERIFY(confirm);
+        QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!replacement->property("visible").toBool());
+        QVERIFY(dialog->property("opened").toBool());
+        QTRY_VERIFY(useTemplate->hasActiveFocus());
+        QCOMPARE(backend.selectedDate(), "2027-01-03");
         QCOMPARE(backend.tasks().at(1).toMap().value("title").toString(), "Reading");
 
         click(window, useTemplate);
@@ -747,6 +778,61 @@ private slots:
         QTRY_VERIFY(!dialog->property("visible").toBool());
         QVERIFY(backend.tasks().first().toMap().isEmpty());
         QCOMPARE(backend.schedule().first().toMap().value("title").toString(), "Appointment");
+
+        const QString ownName = QString("Weekend planning and preparation for the upcoming week ").repeated(4).trimmed();
+        const QString otherName = QString("Recurring work planning and team coordination across shifts ").repeated(4).trimmed();
+        QVERIFY(backend.saveTemplate(backend.workTemplates().first().toMap().value("id").toString(), ownName, {6, 7}));
+        QVERIFY(backend.saveTemplate(backend.workTemplates().at(1).toMap().value("id").toString(),
+                                     otherName, {1, 2, 3, 4, 5}));
+        click(window, openTemplates);
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        auto *sunday = item(window->contentItem(), "templateWeekday7");
+        auto *sundayNotice = item(window->contentItem(), "templateAssignment7");
+        auto *weekdayScroll = item(window->contentItem(), "templateWeekdayScroll");
+        QVERIFY(sunday && sundayNotice && weekdayScroll);
+
+        monday->forceActiveFocus();
+        QTest::keyClick(window, Qt::Key_Down);
+        QTRY_VERIFY(monday->mapToItem(weekdayScroll, QPointF(0, monday->height())).y() < 0);
+        QVERIFY(monday->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Space);
+        QTRY_VERIFY(monday->mapToItem(weekdayScroll, QPointF()).y() >= 0);
+        QVERIFY(assignment->property("text").toString().startsWith("Replaces "));
+
+        for (int day = 2; day <= 7; ++day) {
+            QTest::keyClick(window, Qt::Key_Tab);
+            auto *weekday = item(window->contentItem(), QString("templateWeekday%1").arg(day));
+            QVERIFY(weekday && weekday->hasActiveFocus());
+            QTRY_VERIFY(weekday->mapToItem(weekdayScroll, QPointF()).y() >= 0);
+            QTRY_VERIFY(weekday->mapToItem(weekdayScroll, QPointF(0, weekday->height())).y()
+                        <= weekdayScroll->height() + 1);
+        }
+        QTest::keyClick(window, Qt::Key_Space);
+        QTRY_VERIFY(sundayNotice->height() > sunday->height());
+        QTRY_VERIFY(sundayNotice->mapToItem(weekdayScroll, QPointF()).y() >= 0);
+        QTRY_VERIFY(sundayNotice->mapToItem(weekdayScroll, QPointF(0, sundayNotice->height())).y()
+                    <= weekdayScroll->height() + 1);
+
+        auto *saturday = item(window->contentItem(), "templateWeekday6");
+        auto *saturdayNotice = item(window->contentItem(), "templateAssignment6");
+        QVERIFY(saturday && saturdayNotice && !saturdayNotice->isVisible());
+        QTest::keyClick(window, Qt::Key_Backtab, Qt::ShiftModifier);
+        QVERIFY(saturday->hasActiveFocus());
+        QTest::keyClick(window, Qt::Key_Space);
+        QTest::keyClick(window, Qt::Key_Tab);
+        QVERIFY(sunday->hasActiveFocus());
+        QTRY_VERIFY(saturdayNotice->isVisible() && saturdayNotice->height() > saturday->height());
+        QTRY_VERIFY(sundayNotice->mapToItem(weekdayScroll, QPointF(0, sundayNotice->height())).y()
+                    <= weekdayScroll->height() + 1);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+
+        click(window, openTemplates);
+        QTRY_VERIFY(dialog->property("opened").toBool());
+        QTRY_VERIFY(monday->mapToItem(weekdayScroll, QPointF()).y() >= 0);
+        QTest::keyClick(window, Qt::Key_Escape);
+        QTRY_VERIFY(!dialog->property("visible").toBool());
+
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
     }
 
