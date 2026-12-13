@@ -20,6 +20,13 @@ QString newId() {
     return QUuid::createUuid().toString(QUuid::WithoutBraces);
 }
 
+QDate parseDate(const QString &input) {
+    const QString text = input.trimmed();
+    const QDate date = QDate::fromString(text, Qt::ISODate);
+    // Qt can accept a valid date prefix or a different separator. The fields use ISO dates.
+    return date.toString(Qt::ISODate) == text ? date : QDate{};
+}
+
 auto withId(const QString &id) {
     return [&id](const auto &item) { return item.id == id; };
 }
@@ -66,7 +73,7 @@ QVariantList Backend::schedule() const {
 }
 
 bool Backend::selectDate(const QString &date) {
-    const QDate day = QDate::fromString(date.trimmed(), Qt::ISODate);
+    const QDate day = parseDate(date);
     if (!day.isValid())
         return fail(tr("Enter a date in YYYY-MM-DD format."));
     if (m_day != day) {
@@ -116,7 +123,7 @@ bool Backend::toggleTask(const QString &id) {
 }
 
 bool Backend::editTask(const QString &id, const QString &title, const QString &date, int minutes) {
-    const QDate day = QDate::fromString(date.trimmed(), Qt::ISODate);
+    const QDate day = parseDate(date);
     if (title.trimmed().isEmpty())
         return fail(tr("Enter a task title."));
     if (!day.isValid())
@@ -155,7 +162,7 @@ bool Backend::moveTask(const QString &id, int slot) {
 }
 
 bool Backend::saveEntry(const QString &id, const QString &title, const QString &date, const QString &time) {
-    const QDate day = QDate::fromString(date.trimmed(), Qt::ISODate);
+    const QDate day = parseDate(date);
     const QTime at = QTime::fromString(time.trimmed(), "HH:mm");
     if (title.trimmed().isEmpty())
         return fail(tr("Enter an entry title."));
@@ -228,7 +235,7 @@ void Backend::load() {
     for (const QJsonValue &value : root.value("items").toArray()) {
         const auto row = value.toObject();
         Item item{row.value("id").toString(), row.value("title").toString(),
-                  QDate::fromString(row.value("date").toString(), Qt::ISODate),
+                  parseDate(row.value("date").toString()),
                   QTime::fromString(row.value("time").toString(), "HH:mm"),
                   row.value("slot").toInt(-1), row.value("minutes").toInt(-1), row.value("done").toBool()};
         if (item.id.isEmpty() || ids.contains(item.id) || item.title.trimmed().isEmpty() || !item.date.isValid()

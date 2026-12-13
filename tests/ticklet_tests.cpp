@@ -207,6 +207,24 @@ private slots:
         QCOMPARE(reopened.schedule().last().toMap().value("title").toString(), "Dentist appointment");
     }
 
+    void rejectsMalformedDatesInAllDayOperations() {
+        QTemporaryDir dir;
+        Backend backend(dir.filePath("tasks.json"));
+        QVERIFY(backend.selectDate("2027-01-14"));
+        QVERIFY(backend.addTask("Writing"));
+        const auto first = backend.tasks().first();
+        const QString id = first.toMap().value("id").toString();
+
+        for (const QString &invalid : {QString("2027-01-14suffix"), QString("2027/01/14"), QString("2027-02-29")}) {
+            QVERIFY(!backend.selectDate(invalid));
+            QVERIFY(!backend.editTask(id, "Changed", invalid, 30));
+            QVERIFY(!backend.saveEntry({}, "Dentist", invalid, "10:30"));
+        }
+        QCOMPARE(backend.selectedDate(), "2027-01-14");
+        QCOMPARE(backend.tasks().first(), first);
+        QVERIFY(backend.schedule().isEmpty());
+    }
+
     void protectsUnreadableAndNewerData() {
         QTemporaryDir dir;
         const QString path = dir.filePath("tasks.json");
