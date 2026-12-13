@@ -629,6 +629,7 @@ ApplicationWindow {
             DayOfWeekRow { Layout.fillWidth: true; locale: grid.locale }
             MonthGrid {
                 id: grid
+                objectName: "calendarGrid"
                 Layout.fillWidth: true
                 year: calendar.month.getFullYear()
                 month: calendar.month.getMonth()
@@ -636,7 +637,10 @@ ApplicationWindow {
                     const language = translator.language
                     return Qt.locale()
                 }
-                onClicked: date => calendar.choose(Qt.formatDate(date, "yyyy-MM-dd"))
+                onClicked: function(date) {
+                    if (date.getFullYear() === grid.year && date.getMonth() === grid.month)
+                        calendar.choose(Qt.formatDate(date, "yyyy-MM-dd"))
+                }
             }
         }
     }

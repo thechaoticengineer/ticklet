@@ -620,14 +620,31 @@ private slots:
         auto *date = item(window->contentItem(), "dateButton");
         auto *calendar = window->findChild<QObject *>("calendar");
         QVERIFY(date && calendar);
+        QVERIFY(backend.selectDate("2027-01-01"));
+        click(window, date);
+        QTRY_VERIFY(calendar->property("opened").toBool());
+        auto *grid = item(window->contentItem(), "calendarGrid");
+        QVERIFY(grid);
+        const auto clickDay = [&](int row, int column) {
+            const QPointF cell(grid->width() * (column + 0.5) / 7, grid->height() * (row + 0.5) / 6);
+            QTest::mouseClick(window, Qt::LeftButton, Qt::NoModifier, grid->mapToScene(cell).toPoint());
+        };
+        // The Thursday before January 1 is blank. The third Thursday is January 14.
+        clickDay(0, 4);
+        QVERIFY(calendar->property("opened").toBool());
+        QCOMPARE(backend.selectedDate(), "2027-01-01");
+        clickDay(2, 4);
+        QTRY_VERIFY(!calendar->property("visible").toBool());
+        QCOMPARE(backend.selectedDate(), "2027-01-14");
+
         click(window, date);
         QTRY_VERIFY(calendar->property("opened").toBool());
         auto *calendarInput = item(window->contentItem(), "calendarInput");
         QVERIFY(calendarInput && calendarInput->hasActiveFocus());
-        calendarInput->setProperty("text", "2027-01-14");
+        calendarInput->setProperty("text", "2027-01-19");
         QTest::keyClick(window, Qt::Key_Return);
         QTRY_VERIFY(!calendar->property("visible").toBool());
-        QCOMPARE(backend.selectedDate(), "2027-01-14");
+        QCOMPARE(backend.selectedDate(), "2027-01-19");
         backend.showToday();
 
         auto *help = window->findChild<QObject *>("help");
